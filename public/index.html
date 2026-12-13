@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{{TITLE}}</title>
+  <meta name="description" content="{{DESCRIPTION}}">
+  <link rel="canonical" href="{{CANONICAL}}">
+  <meta name="theme-color" content="#0b0909">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="es_US">
+  <meta property="og:site_name" content="{{BRAND}}">
+  <meta property="og:title" content="{{TITLE}}">
+  <meta property="og:description" content="{{DESCRIPTION}}">
+  <meta property="og:url" content="{{CANONICAL}}">
+  <meta property="og:image" content="{{OG_IMAGE}}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{TITLE}}">
+  <meta name="twitter:description" content="{{DESCRIPTION}}">
+  <meta name="twitter:image" content="{{OG_IMAGE}}">
+  <link rel="icon" href="/img/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&display=swap">
+  <link rel="preload" as="image" href="{{HERO_IMAGE_SM}}" media="(max-width: 760px)">
+  <link rel="preload" as="image" href="{{HERO_IMAGE}}" media="(min-width: 761px)">
+  <link rel="stylesheet" href="{{CSS}}">
+  <script type="application/ld+json">{{JSONLD}}</script>
+</head>
+<body data-section="{{SECTION}}">
+  <a class="skip" href="#contenido">Saltar al contenido</a>
+
+  <header class="topbar" id="topbar">
+    <div class="topbar__inner">
+      <a class="brand" href="/#inicio" aria-label="{{BRAND}} — inicio">
+        <span class="brand__mono" aria-hidden="true">SF</span>
+        <span class="brand__name">{{BRAND}}</span>
+      </a>
+      <nav class="mainnav" id="mainnav" aria-label="Principal">
+        <ul id="navlist">{{NAV}}</ul>
+      </nav>
+      <a class="btn btn--rose btn--sm topbar__cta" href="/#reservar" data-book>Reservar</a>
+      <button class="burger" id="burger" aria-label="Abrir menú" aria-expanded="false" aria-controls="mainnav"><span></span><span></span></button>
+    </div>
+  </header>
+
+  <main id="contenido">
+    <!-- HERO -->
+    <section class="hero" id="inicio" aria-label="Presentación">
+      <picture class="hero__media">
+        <source media="(max-width: 760px)" srcset="{{HERO_IMAGE_SM}}">
+        <img src="{{HERO_IMAGE}}" alt="Silmarys Fontanilla, tatuadora en Irving, Texas" fetchpriority="high" id="heroImg">
+      </picture>
+      <div class="hero__shade" aria-hidden="true"></div>
+      <div class="hero__content">
+        <p class="eyebrow reveal" id="heroEyebrow">{{HERO_EYEBROW}}</p>
+        <h1 class="hero__title reveal"><span id="heroTitle">{{HERO_TITLE}}</span></h1>
+        <p class="hero__subtitle reveal" id="heroSubtitle">{{HERO_SUBTITLE}}</p>
+        <p class="hero__phrase reveal" id="heroPhrase">{{HERO_PHRASE}}</p>
+        <div class="hero__ctas reveal">
+          <a class="btn btn--ghost" href="/#portafolio" id="ctaExplore">{{CTA_EXPLORE}}</a>
+          <a class="btn btn--rose" href="/#reservar" data-book id="ctaBook">{{CTA_BOOK}}</a>
+        </div>
+        <a class="hero__mine" href="#" id="myBookings" hidden>Ver mi reserva</a>
+      </div>
+      <a class="hero__scroll" href="/#promociones" aria-label="Ver promociones"><span></span></a>
+    </section>
+
+    <!-- PROMOCIONES -->
+    <section class="section section--promos" id="promociones" aria-labelledby="promosTitle">
+      <div class="wrap">
+        <header class="section__head reveal">
+          <p class="eyebrow">Ofertas exclusivas</p>
+          <h2 id="promosTitle">Promociones activas</h2>
+        </header>
+        <div class="promos" id="promosActive"></div>
+        <div class="upcoming" id="promosUpcoming" hidden>
+          <h3 class="subhead">Próximamente</h3>
+          <div class="upcoming__list" id="promosUpcomingList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PORTAFOLIO -->
+    <section class="section" id="portafolio" aria-labelledby="portTitle">
+      <div class="wrap">
+        <header class="section__head reveal">
+          <p class="eyebrow">Portafolio</p>
+          <h2 id="portTitle">Trabajos de Silmarys</h2>
+          <p class="section__lead">Fine line, realismo, black &amp; grey, lettering y florales. Toca una foto para verla en grande.</p>
+        </header>
+        <div class="chips" id="portFilters" role="tablist" aria-label="Filtrar por estilo"></div>
+        <div class="gallery" id="gallery"></div>
+        <div class="center"><a class="btn btn--rose" href="/#reservar" data-book>Quiero un tatuaje así</a></div>
+      </div>
+    </section>
+
+    <!-- SOBRE -->
+    <section class="section section--about" id="sobre" aria-labelledby="aboutTitle">
+      <div class="wrap about">
+        <div class="about__img reveal"><img id="aboutImg" alt="Silmarys Fontanilla" loading="lazy" decoding="async"></div>
+        <div class="about__text reveal">
+          <p class="eyebrow" id="aboutStudio"></p>
+          <h2 id="aboutTitle"></h2>
+          <p id="aboutText"></p>
+          <ul class="about__facts" id="aboutFacts"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- FLASH -->
+    <section class="section" id="flash" aria-labelledby="flashTitle">
+      <div class="wrap">
+        <header class="section__head reveal">
+          <p class="eyebrow">Listos para tatuar</p>
+          <h2 id="flashTitle">Catálogo Flash</h2>
+        </header>
+        <div class="flash" id="flashGrid"></div>
+      </div>
+    </section>
+
+    <!-- PERSONALIZADO -->
+    <section class="section section--custom" id="diseno-personalizado" aria-labelledby="customTitle">
+      <div class="wrap custom reveal">
+        <p class="eyebrow">Diseño a tu medida</p>
+        <h2 id="customTitle"></h2>
+        <p class="custom__text" id="customText"></p>
+        <div class="custom__ctas">
+          <a class="btn btn--rose" href="/#reservar" data-book="personalizado">Solicitar cotización</a>
+          <a class="btn btn--ghost btn--icon" id="customWa" target="_blank" rel="noopener" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2c0 1.3.9 2.5 1 2.7.1.2 1.8 2.8 4.4 3.9 1.6.7 2.3.8 3.1.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3Z"/></svg>WhatsApp</a>
+          <a class="btn btn--ghost btn--icon" id="customTt" target="_blank" rel="noopener" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.6 2h-3.3v13.3a2.9 2.9 0 1 1-2-2.8V9.1a6.3 6.3 0 1 0 5.3 6.2V8.6a8 8 0 0 0 4.4 1.4V6.7a4.6 4.6 0 0 1-4.4-4.7Z"/></svg>TikTok</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- RESERVAR -->
+    <section class="section section--booking" id="reservar" aria-labelledby="bookTitle">
+      <div class="wrap">
+        <header class="section__head reveal">
+          <p class="eyebrow">Reserva online</p>
+          <h2 id="bookTitle">Reserva tu cita</h2>
+          <p class="section__lead">Elige servicio, fecha y hora en minutos. Sin escribir primero por WhatsApp.</p>
+        </header>
+        <div class="wizard glass" id="wizard" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- CALENDARIO -->
+    <section class="section" id="calendario" aria-labelledby="calTitle">
+      <div class="wrap">
+        <header class="section__head reveal">
+          <p class="eyebrow">Disponibilidad en tiempo real</p>
+          <h2 id="calTitle">Calendario</h2>
+          <p class="section__lead">Consulta qué días y horarios están libres. Por privacidad solo se muestra el estado de cada horario.</p>
+        </header>
+        <div class="calendar-layout">
+          <div class="glass cal-card" id="publicCal"></div>
+          <aside class="glass cal-side">
+            <div id="publicDay"><p class="muted">Selecciona un día para ver sus horarios.</p></div>
+            <hr class="sep">
+            <h3 class="subhead">Próximas fechas disponibles</h3>
+            <ul class="next-list" id="nextAvail"></ul>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- PAGOS -->
+    <section class="section section--pay" id="pagos" aria-labelledby="payTitle">
+      <div class="wrap">
+        <div class="paywarn reveal" role="note">
+          <p class="paywarn__label">Importante</p>
+          <h2 id="payTitle" class="paywarn__title">TODOS LOS PAGOS DEBEN SER VERIFICADOS</h2>
+          <p class="paywarn__text">El nombre exacto del beneficiario debe ser <strong class="paywarn__name" data-beneficiary>SILMARYS FONTANILLA</strong>. No se acepta como válido un pago enviado a otro nombre. Tu cita se confirma solo cuando Silmarys verifica que el dinero llegó a su cuenta — enviar una captura no confirma la reserva.</p>
+          <div class="paymethods" id="payMethods"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ / CUIDADOS / POLÍTICAS -->
+    <section class="section" id="preguntas-frecuentes" aria-labelledby="faqTitle">
+      <div class="wrap info-grid">
+        <div>
+          <header class="section__head section__head--left reveal">
+            <p class="eyebrow">Resolvemos tus dudas</p>
+            <h2 id="faqTitle">Preguntas frecuentes</h2>
+          </header>
+          <div class="accordion" id="faqList"></div>
+        </div>
+        <div>
+          <div id="cuidados" class="care glass reveal">
+            <h2 id="careTitle">Cuidados del tatuaje</h2>
+            <div id="careBody" class="prose"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section--policies" id="politicas" aria-labelledby="polTitle">
+      <div class="wrap">
+        <header class="section__head reveal">
+          <p class="eyebrow">Antes de reservar</p>
+          <h2 id="polTitle">Políticas de reserva</h2>
+        </header>
+        <div class="accordion accordion--grid" id="policyList"></div>
+      </div>
+    </section>
+
+    <!-- CONTACTO -->
+    <section class="section section--contact" id="contacto" aria-labelledby="contactTitle">
+      <div class="wrap contact">
+        <div class="contact__info reveal">
+          <p class="eyebrow">Visítanos</p>
+          <h2 id="contactTitle">Contacto</h2>
+          <address class="contact__addr" id="contactAddr"></address>
+          <ul class="contact__links" id="contactLinks"></ul>
+          <a class="btn btn--rose" href="/#reservar" data-book>Reservar mi cita</a>
+        </div>
+        <div class="contact__map glass reveal" id="mapBox">
+          <button class="map-load" id="mapLoad" type="button">
+            <span class="map-load__pin" aria-hidden="true"></span>
+            <span>Ver mapa del estudio</span>
+          </button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer__inner">
+      <div>
+        <p class="brand brand--footer"><span class="brand__mono">SF</span><span class="brand__name">{{BRAND}}</span></p>
+        <p class="muted small" id="footerAddr"></p>
+      </div>
+      <nav aria-label="Pie de página" class="footer__nav">
+        <a href="/#politicas">Políticas</a><a href="/#preguntas-frecuentes">Preguntas</a><a href="/#cuidados">Cuidados</a><a href="/#contacto">Contacto</a>
+      </nav>
+      <p class="muted small">© <span id="year"></span> Silmarys Fontanilla. Todos los derechos reservados.</p>
+    </div>
+  </footer>
+
+  <!-- Barra fija móvil -->
+  <div class="mobilebar" id="mobilebar">
+    <a class="btn btn--rose" href="/#reservar" data-book>Reservar cita</a>
+    <a class="mobilebar__wa" id="mobileWa" target="_blank" rel="noopener" aria-label="WhatsApp" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm4.5 12.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2c0 1.3.9 2.5 1 2.7.1.2 1.8 2.8 4.4 3.9 1.6.7 2.3.8 3.1.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3Z"/></svg></a>
+  </div>
+
+  <!-- Visor de fotos -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Foto ampliada" hidden>
+    <button class="lightbox__close" data-lb="close" aria-label="Cerrar">×</button>
+    <button class="lightbox__nav lightbox__nav--prev" data-lb="prev" aria-label="Anterior">‹</button>
+    <figure class="lightbox__figure"><img id="lbImg" alt=""><figcaption id="lbCap"></figcaption></figure>
+    <button class="lightbox__nav lightbox__nav--next" data-lb="next" aria-label="Siguiente">›</button>
+  </div>
+
+  <!-- Modal genérico -->
+  <div class="modal" id="modal" role="dialog" aria-modal="true" hidden>
+    <div class="modal__box glass">
+      <button class="modal__close" data-close aria-label="Cerrar">×</button>
+      <div id="modalBody"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script id="initial-data" type="application/json">{{INITIAL_DATA}}</script>
+  <script src="{{JS}}" defer></script>
+</body>
+</html>

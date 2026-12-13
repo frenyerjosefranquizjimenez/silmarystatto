@@ -1,0 +1,27 @@
+{
+  "name": "silmarys-fontanilla-tattoo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Plataforma oficial de Silmarys Fontanilla — portafolio, promociones, reservas, calendario y panel administrativo.",
+  "main": "server/index.js",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "create-admin": "node scripts/create-admin.js",
+    "backup": "node scripts/backup.js",
+    "test": "node --test tests/"
+  },
+  "dependencies": {
+    "compression": "^1.8.2",
+    "express": "^5.1.0",
+    "multer": "^2.0.2",
+    "nodemailer": "^7.0.10"
+  },
+  "optionalDependencies": {
+    "sharp": "^0.34.4"
+  }
+}

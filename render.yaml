@@ -1,0 +1,32 @@
+# Despliegue en Render con un clic: New → Blueprint → elegir este repositorio.
+# Render pedirá los valores marcados con "sync: false" (correo y contraseña de Silmarys, URL del sitio).
+services:
+  - type: web
+    name: silmarys-fontanilla
+    runtime: node
+    plan: starter            # el disco persistente requiere un plan de pago (el gratuito borra los datos)
+    region: ohio             # la región más cercana a Texas
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /robots.txt
+    disk:
+      name: data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "1"
+      - key: DATA_DIR
+        value: /var/data
+      - key: TIMEZONE
+        value: America/Chicago
+      - key: SITE_URL
+        sync: false          # ej. https://silmarys-fontanilla.onrender.com o tu dominio
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false          # mínimo 10 caracteres con letras y números; bórrala tras el primer inicio
