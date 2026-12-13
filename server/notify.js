@@ -71,10 +71,12 @@ const money = (n) => n == null ? 'por confirmar' : `$${Number(n).toFixed(2)}`;
 const manageLink = (a) => `${cfg.SITE_URL}/reserva/${a.code}?t=${a.access_token}`;
 const when = (a) => a.date ? `${fmtDate(a.date)} a las ${fmtTime(a.start_time)}` : 'fecha por definir';
 
+const D = require('./defaults');
+const artist = () => (getSetting('site') || {}).brandName || D.site.brandName;
+const beneficiary = () => (getSetting('booking') || {}).beneficiaryName || D.booking.beneficiaryName;
 function studioFooter() {
-  const c = getSetting('contact') || {};
-  const b = getSetting('booking') || {};
-  return `\n\n— ${getSetting('site')?.brandName || 'Silmarys Fontanilla'} · ${c.studioName || ''}\n${[c.address, c.city, c.region].filter(Boolean).join(', ')}\nTodos los pagos deben ir a nombre de: ${b.beneficiaryName || 'SILMARYS FONTANILLA'}`;
+  const c = { ...D.contact, ...(getSetting('contact') || {}) };
+  return `\n\n— ${artist()} · ${c.studioName || ''}\n${[c.address, c.city, c.region].filter(Boolean).join(', ')}\nTodos los pagos deben ir a nombre de: ${beneficiary()}`;
 }
 function prepText() {
   const faq = getSetting('faq') || [];
@@ -94,7 +96,23 @@ const CLIENT = {
   confirmed: (a) => [`¡Cita confirmada! ${a.code}`,
     `Hola ${a.client_name}, tu cita del ${when(a)} está CONFIRMADA.${prepText()}\n\nDetalles: ${manageLink(a)}`],
   payment_rejected: (a, x) => [`Revisa tu comprobante — ${a.code}`,
-    `Hola ${a.client_name}, no pudimos verificar tu pago.${x?.note ? `\nMotivo: ${x.note}` : ''}\n\nRecuerda que el pago debe ir a nombre de SILMARYS FONTANILLA. Puedes subir un nuevo comprobante aquí:\n${manageLink(a)}`],
+    `Hola ${a.client_name}, no pudimos verificar tu pago.${x?.note ? `\nMotivo: ${x.note}` : ''}\n\nRecuerda que el pago debe ir a nombre de ${beneficiary()}. Puedes subir un nuevo comprobante aquí:\n${manageLink(a)}`],
+  payment_received: (a) => [`Pago recibido — ${a.code}`,
+    `Hola ${a.client_name}, recibimos tu depósito de ${money(a.deposit_amount)}. Tu cita quedará confirmada en cuanto completes los pasos pendientes en tu enlace:\n${manageLink(a)}`],
+  rejected: (a, x) => [`Sobre tu solicitud ${a.code}`,
+    `Hola ${a.client_name}, lamentablemente no podemos realizar tu solicitud.${x?.reason ? `\nMotivo: ${x.reason}` : ''}\n\nGracias por tu interés.`],
+  design_sent: (a, x) => [`Tu diseño está listo para revisar — ${a.code}`,
+    `Hola ${a.client_name}, ${artist()} te envió una propuesta de diseño.${x?.note ? `\n\n"${x.note}"` : ''}\n\nRevísalo y apruébalo o pide cambios aquí:\n${manageLink(a)}`],
+  quote_sent: (a) => [`Tu presupuesto — ${a.code}`,
+    `Hola ${a.client_name}, este es tu presupuesto:\nPrecio final: ${money(a.price_final)}\nDepósito para reservar: ${money(a.deposit_amount)}${a.date ? `\nFecha propuesta: ${when(a)}` : ''}${a.quote_note ? `\n\n${a.quote_note}` : ''}\n\nAcéptalo desde tu enlace privado:\n${manageLink(a)}`],
+  date_offer: (a) => [`Fecha propuesta para tu cita — ${a.code}`,
+    `Hola ${a.client_name}, te proponemos esta fecha: ${when(a)}.\n\nConfírmala desde tu enlace privado (el horario queda apartado para ti):\n${manageLink(a)}`],
+  deposit_requested: (a) => [`Último paso: tu depósito — ${a.code}`,
+    `Hola ${a.client_name}, ya está todo aprobado para ${when(a)}. Para confirmar la cita paga el depósito de ${money(a.deposit_amount)} desde tu enlace:\n${manageLink(a)}`],
+  info_requested: (a, x) => [`Necesitamos un detalle de tu solicitud — ${a.code}`,
+    `Hola ${a.client_name}, ${artist()} necesita que ajustes o completes tu solicitud:\n\n"${x?.body || ''}"\n\nResponde o sube nuevas referencias aquí:\n${manageLink(a)}`],
+  message: (a, x) => [`Nuevo mensaje sobre tu cita ${a.code}`,
+    `Hola ${a.client_name}, tienes un mensaje nuevo:\n\n"${x?.body || ''}"\n\nResponde desde tu enlace privado:\n${manageLink(a)}`],
   cancelled: (a, x) => [`Cita cancelada — ${a.code}`,
     `Hola ${a.client_name}, tu cita del ${when(a)} fue cancelada.${x?.reason ? `\nMotivo: ${x.reason}` : ''}\n\nSi tienes dudas, escríbele a Silmarys.`],
   rescheduled: (a, x) => [`Cambio de horario — ${a.code}`,
@@ -110,6 +128,13 @@ const ADMIN = {
   new_quote: (a) => [`Nueva solicitud de cotización ${a.code}`, `${a.client_name} (${a.phone}) envió una idea de diseño personalizado.`],
   proof_received: (a) => [`Comprobante recibido ${a.code}`, `${a.client_name} subió un comprobante de pago para ${when(a)}. Verifica que el dinero llegó a tu cuenta antes de confirmar.`],
   client_cancelled: (a) => [`Cancelación ${a.code}`, `${a.client_name} canceló su cita del ${when(a)}.`],
+  design_approved: (a) => [`Diseño aprobado ${a.code}`, `${a.client_name} aprobó el diseño.`],
+  design_changes: (a, x) => [`Cambios pedidos al diseño ${a.code}`, `${a.client_name} pidió cambios: "${x?.comment || ''}"`],
+  quote_accepted: (a) => [`Presupuesto aceptado ${a.code}`, `${a.client_name} aceptó el presupuesto de ${money(a.price_final)} (depósito ${money(a.deposit_amount)}).`],
+  date_confirmed: (a) => [`Fecha confirmada ${a.code}`, `${a.client_name} confirmó la fecha ${when(a)}.`],
+  deposit_paid: (a, x) => [`Depósito pagado ${a.code}`, `${a.client_name} pagó ${money(x?.amount)} con Stripe (verificado por Stripe).${x?.warning ? '\n' + x.warning : ''}`],
+  appointment_confirmed: (a) => [`Cita confirmada ${a.code}`, `La cita de ${a.client_name} quedó confirmada para ${when(a)}.`],
+  client_message: (a, x) => [`Mensaje de ${a.client_name} (${a.code})`, x?.body || ''],
 };
 
 function notifyClient(event, appt, extra) {
@@ -146,8 +171,19 @@ function runReminders() {
   }
 }
 
+// Correo de recuperación de contraseña. El enlace NO se guarda en el historial (es un secreto de un solo uso).
+function sendPasswordReset(email, link) {
+  const subject = 'Restablecer la contraseña del panel';
+  const body = `Recibimos una solicitud para restablecer tu contraseña.\n\nAbre este enlace (válido 1 hora, un solo uso):\n${link}\n\nSi no fuiste tú, ignora este correo: tu contraseña no cambia.`;
+  const base = { audience: 'admin', channel: 'email', event: 'password_reset', recipient: email, subject, body: '(enlace oculto por seguridad)' };
+  if (!emailReady()) { record({ ...base, status: 'not_configured' }); return false; }
+  const id = record({ ...base, status: 'queued' });
+  setImmediate(() => sendEmail(id, email, subject, body));
+  return true;
+}
+
 function status() {
   return { email: emailReady(), whatsapp: waReady(), adminEmail: !!cfg.ADMIN_NOTIFY_EMAIL, adminWhatsapp: !!cfg.ADMIN_NOTIFY_WHATSAPP };
 }
 
-module.exports = { notifyClient, notifyAdmin, runReminders, status, manageLink };
+module.exports = { notifyClient, notifyAdmin, runReminders, status, manageLink, sendPasswordReset, emailReady };

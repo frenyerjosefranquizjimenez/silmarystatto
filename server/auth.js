@@ -36,12 +36,32 @@ function parseCookies(header = '') {
   return out;
 }
 
-function createSession(res, adminId, req) {
+// remember = true → sesión persistente de 30 días; si no, 12 horas.
+function createSession(res, adminId, req, { remember = true } = {}) {
   const token = randomToken(32);
   const now = Date.now();
+  const days = remember ? 30 : 0.5;
   q.run('INSERT INTO sessions(id, admin_id, created_at, expires_at, ip, user_agent) VALUES(?,?,?,?,?,?)',
-    sha256(token), adminId, now, now + SESSION_DAYS * 864e5, req.ip || '', String(req.headers['user-agent'] || '').slice(0, 200));
-  res.setHeader('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_DAYS * 86400}${cfg.IS_PROD ? '; Secure' : ''}`);
+    sha256(token), adminId, now, now + days * 864e5, req.ip || '', String(req.headers['user-agent'] || '').slice(0, 200));
+  res.setHeader('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.round(days * 86400)}${cfg.IS_PROD ? '; Secure' : ''}`);
+}
+
+// ---------- Recuperación de contraseña ----------
+function createResetToken(adminId) {
+  const token = randomToken(32);
+  q.run('DELETE FROM password_resets WHERE admin_id = ? OR expires_at < ?', adminId, Date.now());
+  q.run('INSERT INTO password_resets(token_hash, admin_id, expires_at, created_at) VALUES(?,?,?,?)', sha256(token), adminId, Date.now() + 3600e3, Date.now());
+  return token;
+}
+function consumeResetToken(token, newPassword) {
+  const row = q.get('SELECT * FROM password_resets WHERE token_hash = ?', sha256(String(token || '')));
+  if (!row || row.used_at || row.expires_at < Date.now()) throw new HttpError(400, 'El enlace no es válido o ya expiró. Solicita uno nuevo.');
+  const err = validatePasswordStrength(newPassword);
+  if (err) throw new HttpError(400, err);
+  q.run('UPDATE admins SET password_hash = ? WHERE id = ?', hashPassword(newPassword), row.admin_id);
+  q.run('UPDATE password_resets SET used_at = ? WHERE token_hash = ?', Date.now(), row.token_hash);
+  q.run('DELETE FROM sessions WHERE admin_id = ?', row.admin_id); // cierra todas las sesiones abiertas
+  return q.get('SELECT id, email FROM admins WHERE id = ?', row.admin_id);
 }
 function destroySession(req, res) {
   const token = parseCookies(req.headers.cookie)[COOKIE];
@@ -51,9 +71,23 @@ function destroySession(req, res) {
 function currentAdmin(req) {
   const token = parseCookies(req.headers.cookie)[COOKIE];
   if (!token) return null;
-  const row = q.get(`SELECT a.id, a.email, s.expires_at FROM sessions s JOIN admins a ON a.id = s.admin_id WHERE s.id = ?`, sha256(token));
+  const row = q.get(`SELECT a.id, a.email, a.role, a.name, s.expires_at FROM sessions s JOIN admins a ON a.id = s.admin_id WHERE s.id = ?`, sha256(token));
   if (!row || row.expires_at < Date.now()) return null;
-  return { id: row.id, email: row.email };
+  return { id: row.id, email: row.email, role: row.role || 'owner', name: row.name || '' };
+}
+
+// Control de acceso por roles:
+//  owner  → todo (configuración del negocio, usuarios, respaldos, auditoría).
+//  staff  → solicitudes, calendario, diseños, clientes, mensajes y pagos; sin configuración ni usuarios.
+const OWNER_ONLY = [/^\/settings/, /^\/backups/, /^\/audit/, /^\/admins/];
+function enforceRole(req, res, next) {
+  if (req.admin.role === 'owner') return next();
+  const p = req.path;
+  const blocked = OWNER_ONLY.some((re) => re.test(p))
+    || (p.startsWith('/c/') && req.method !== 'GET')
+    || (p === '/schedule' && req.method !== 'GET');
+  if (blocked) return next(new HttpError(403, 'Tu usuario no tiene permiso para esta sección.'));
+  next();
 }
 
 // Protege todas las rutas privadas. Las mutaciones exigen la cabecera X-Requested-With (defensa CSRF
@@ -83,4 +117,7 @@ function rateLimit({ windowMs, max, key = () => '' , message = 'Demasiados inten
 
 function cleanupSessions() { q.run('DELETE FROM sessions WHERE expires_at < ?', Date.now()); }
 
-module.exports = { hashPassword, verifyPassword, validatePasswordStrength, createSession, destroySession, currentAdmin, requireAdmin, rateLimit, cleanupSessions };
+module.exports = {
+  hashPassword, verifyPassword, validatePasswordStrength, createSession, destroySession, currentAdmin, requireAdmin, enforceRole,
+  rateLimit, cleanupSessions, createResetToken, consumeResetToken,
+};

@@ -53,4 +53,13 @@ module.exports = {
     apiVersion: env.WHATSAPP_API_VERSION || 'v21.0',
   },
   BACKUP_KEEP: Number(env.BACKUP_KEEP || 14),
+  // Stripe Checkout (depósitos con tarjeta). Por seguridad solo acepta claves de PRUEBA (sk_test_…)
+  // salvo que STRIPE_ALLOW_LIVE=1. Las claves nunca se envían al navegador.
+  STRIPE: {
+    secretKey: env.STRIPE_SECRET_KEY || '',
+    webhookSecret: env.STRIPE_WEBHOOK_SECRET || '',
+    allowLive: env.STRIPE_ALLOW_LIVE === '1' || env.STRIPE_ALLOW_LIVE === 'true',
+    currency: (env.STRIPE_CURRENCY || 'usd').toLowerCase(),
+    apiBase: (env.STRIPE_API_BASE || 'https://api.stripe.com').replace(/\/$/, ''),
+  },
 };

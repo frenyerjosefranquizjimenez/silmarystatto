@@ -4,7 +4,8 @@ const { q, getSetting } = require('./db');
 const D = require('./defaults');
 const U = require('./util');
 
-const BLOCKING_STATUSES = ['pending_review', 'awaiting_deposit', 'confirmed'];
+// Estados "vivos": si la cita tiene fecha, ese horario queda ocupado (incluida una fecha propuesta pendiente de aceptar).
+const BLOCKING_STATUSES = ['pending_review', 'in_review', 'design_pending', 'quote_sent', 'awaiting_deposit', 'confirmed'];
 const BLOCKING_SQL = `('${BLOCKING_STATUSES.join("','")}')`;
 
 function config() {
@@ -28,6 +29,10 @@ function dayContext(date, { excludeAppointmentId = null, excludeHoldToken = null
   const blocks = q.all('SELECT start_time, end_time FROM blocks WHERE date = ?', date);
   const fullDayBlocked = blocks.some((b) => !b.start_time);
   const partial = blocks.filter((b) => b.start_time).map((b) => [U.toMin(b.start_time), U.toMin(b.end_time)]);
+  // Descanso diario configurado en el horario (ej. almuerzo)
+  if (range && U.isTime(sch.breakStart) && U.isTime(sch.breakEnd) && U.toMin(sch.breakEnd) > U.toMin(sch.breakStart)) {
+    partial.push([U.toMin(sch.breakStart), U.toMin(sch.breakEnd)]);
+  }
   const appts = q.all(`SELECT id, start_time, end_time FROM appointments WHERE date = ? AND status IN ${BLOCKING_SQL} AND start_time IS NOT NULL`, date)
     .filter((a) => a.id !== excludeAppointmentId).map((a) => [U.toMin(a.start_time), U.toMin(a.end_time)]);
   const holds = q.all('SELECT token, start_time, end_time FROM slot_holds WHERE date = ? AND expires_at >= ?', date, Date.now())

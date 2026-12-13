@@ -9,6 +9,7 @@ const { isPromoActive } = require('./content');
 
 const ACTIVE = A.BLOCKING_STATUSES;
 const get = (id) => q.get('SELECT * FROM appointments WHERE id = ?', id);
+const beneficiary = () => A.config().beneficiaryName || 'el beneficiario indicado';
 
 function uniqueCode() {
   for (let i = 0; i < 10; i++) { const c = U.bookingCode(); if (!q.get('SELECT 1 FROM appointments WHERE code = ?', c)) return c; }
@@ -51,7 +52,13 @@ function createPublicBooking(body, files, ip) {
     body_part: U.str(body.body_part, { max: 80, label: 'Zona del cuerpo' }),
     description: U.str(body.description, { max: 3000, label: 'Descripción', required: !!svc.requires_review }),
     budget: U.str(body.budget, { max: 60, label: 'Presupuesto' }),
+    preferred_date: null,
+    preferred_time: U.str(body.preferred_time, { max: 60, label: 'Horario preferido' }),
   };
+  if (body.preferred_date) {
+    if (!U.isDate(body.preferred_date) || body.preferred_date < U.todayLocal()) throw U.bad('La fecha preferida no es válida.');
+    data.preferred_date = body.preferred_date;
+  }
   if (!U.bool(body.accept_policies)) throw U.bad('Debes aceptar las políticas de reserva para continuar.');
 
   let promo = null; let flash = null;
@@ -93,11 +100,11 @@ function createPublicBooking(body, files, ip) {
     const code = uniqueCode();
     const token = U.randomToken(24);
     const id = Number(q.run(`INSERT INTO appointments(code,access_token,service_id,promotion_id,flash_id,date,start_time,end_time,status,payment_status,deposit_amount,
-      client_name,phone,email,tattoo_type,size,body_part,description,budget,source,policies_accepted_at,created_at,updated_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      client_name,phone,email,tattoo_type,size,body_part,description,budget,preferred_date,preferred_time,source,policies_accepted_at,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       code, token, svc.id, promo?.id ?? null, flash?.id ?? null, date, start, end, status, payment, deposit,
       data.client_name, data.phone, data.email, data.tattoo_type, data.size, data.body_part, data.description, data.budget,
-      'web', now, now, now).lastInsertRowid);
+      data.preferred_date, data.preferred_time, 'web', now, now, now).lastInsertRowid);
     for (const f of saved) {
       q.run('INSERT INTO appointment_files(appointment_id,kind,stored_name,original_name,mime,size,created_at) VALUES(?,?,?,?,?,?,?)',
         id, 'reference', f.stored_name, f.original_name, f.mime, f.size, now);
@@ -123,12 +130,29 @@ function clientView(a) {
   const flash = a.flash_id ? q.get('SELECT name, price, promo_price FROM flash_designs WHERE id = ?', a.flash_id) : null;
   const proofs = q.all(`SELECT id, original_name, created_at FROM appointment_files WHERE appointment_id = ? AND kind = 'proof' ORDER BY id`, a.id);
   const lastReject = q.get(`SELECT note FROM payment_events WHERE appointment_id = ? AND to_status = 'rejected' ORDER BY id DESC LIMIT 1`, a.id);
+  const W = require('./workflow');
+  const S = require('./stripe');
+  const flags = W.readyFlags(a);
+  const paid = q.get('SELECT COALESCE(SUM(amount),0) t FROM incomes WHERE appointment_id = ?', a.id).t;
   return {
     code: a.code, status: a.status, payment_status: a.payment_status, date: a.date, start_time: a.start_time, end_time: a.end_time,
     deposit_amount: a.deposit_amount, service: svc?.name, promotion: promo, flash, client_name: a.client_name, phone: a.phone, email: a.email,
     tattoo_type: a.tattoo_type, size: a.size, body_part: a.body_part, description: a.description, budget: a.budget,
-    proofs, reject_note: a.payment_status === 'rejected' ? (lastReject?.note || '') : '', cancel_reason: a.cancel_reason,
+    preferred_date: a.preferred_date, preferred_time: a.preferred_time, created_at: a.created_at,
+    proofs, reject_note: a.payment_status === 'rejected' ? (lastReject?.note || '') : '', cancel_reason: a.cancel_reason, reject_reason: a.reject_reason,
+    // Propuesta del tatuador y respuestas del cliente
+    price_final: a.price_final, deposit_mode: a.deposit_mode, deposit_value: a.deposit_value, quote_note: a.quote_note,
+    quote_sent_at: a.quote_sent_at, quote_accepted_at: a.quote_accepted_at, date_proposed_at: a.date_proposed_at, date_confirmed_at: a.date_confirmed_at,
+    session_minutes: a.session_minutes || (a.start_time && a.end_time ? U.toMin(a.end_time) - U.toMin(a.start_time) : svc?.duration_minutes),
+    designs: q.all(`SELECT id, note, status, client_comment, mime, created_at, responded_at FROM designs WHERE appointment_id = ? AND status != 'superseded' ORDER BY id DESC`, a.id),
+    messages: q.all('SELECT id, sender, kind, body, created_at FROM messages WHERE appointment_id = ? ORDER BY id', a.id),
+    references: q.all(`SELECT id, original_name, created_at FROM appointment_files WHERE appointment_id = ? AND kind = 'reference' ORDER BY id`, a.id).length,
+    paid_total: paid, balance: a.price_final != null ? Math.max(0, Math.round((a.price_final - paid) * 100) / 100) : null,
+    flags: { design: flags.design, quote: flags.quote, date: flags.date, paid: flags.paid },
     can_upload_proof: canUploadProof(a), can_cancel: canClientCancel(a),
+    can_pay_online: S.canPayOnline(a), can_message: ACTIVE.includes(a.status) || a.status === 'completed',
+    can_confirm_date: !!a.date_proposed_at && !a.date_confirmed_at && ACTIVE.includes(a.status) && a.status !== 'confirmed',
+    can_accept_quote: !!a.quote_sent_at && !a.quote_accepted_at && W.PIPELINE.includes(a.status),
   };
 }
 
@@ -185,6 +209,7 @@ function cancel(a, { by, reason = '' }) {
 function durationFor(a, override) {
   const d = U.int(override, { min: 15, max: 720 });
   if (d) return d;
+  if (a.session_minutes) return a.session_minutes;
   if (a.start_time && a.end_time) return U.toMin(a.end_time) - U.toMin(a.start_time);
   return q.get('SELECT duration_minutes FROM services WHERE id = ?', a.service_id)?.duration_minutes || 60;
 }
@@ -196,14 +221,14 @@ function setSlot(a, { date, start, duration, force }, actor) {
     if (!A.isStartFree(date, start, dur, { admin: true, force: !!force, excludeAppointmentId: a.id })) {
       throw new U.HttpError(409, 'Ese horario se cruza con otra cita o bloqueo. Elige otro o marca "forzar" si estás segura.');
     }
-    q.run('UPDATE appointments SET date = ?, start_time = ?, end_time = ?, reminders = ?, updated_at = ? WHERE id = ?',
-      date, start, U.fromMin(U.toMin(start) + dur), '{}', Date.now(), a.id);
+    q.run('UPDATE appointments SET date = ?, start_time = ?, end_time = ?, session_minutes = ?, reminders = ?, updated_at = ? WHERE id = ?',
+      date, start, U.fromMin(U.toMin(start) + dur), dur, '{}', Date.now(), a.id);
   });
   apptEvent(a.id, 'slot', `${a.date || '—'} ${a.start_time || ''} → ${date} ${start}`, actor);
 }
 
 function approve(a, body, actor) {
-  if (a.status !== 'pending_review') throw U.bad('Solo se pueden aprobar solicitudes pendientes de revisión.');
+  if (!['pending_review', 'in_review'].includes(a.status)) throw U.bad('Solo se pueden aprobar solicitudes nuevas o en revisión.');
   const deposit = U.money(body.deposit_amount);
   if (deposit == null) throw U.bad('Indica el monto del depósito (0 si no requiere).');
   if (body.date || !a.date) setSlot(a, { date: body.date || a.date, start: body.start_time || a.start_time, duration: body.duration, force: body.force }, actor);
@@ -245,8 +270,10 @@ function paymentTransition(a, body, actor) {
   const method = U.str(body.method, { max: 60, label: 'Método' });
   let amount = U.money(body.amount);
   const now = Date.now();
+  // La cita solo se confirma si el diseño, el presupuesto y la fecha ya fueron aceptados (o no aplican).
+  const ready = to === 'verified' && require('./workflow').readyFlags(a).all;
   if (to === 'verified') {
-    if (!U.bool(body.confirm_received)) throw U.bad('Confirma que comprobaste que el dinero llegó a tu cuenta a nombre de SILMARYS FONTANILLA.');
+    if (!U.bool(body.confirm_received)) throw U.bad(`Confirma que comprobaste que el dinero llegó a tu cuenta a nombre de ${beneficiary()}.`);
     if (!a.date) throw U.bad('Asigna fecha y hora antes de verificar el pago.');
     if (amount == null) amount = a.deposit_amount;
     if (amount == null || amount <= 0) throw U.bad('Indica el monto recibido.');
@@ -257,13 +284,15 @@ function paymentTransition(a, body, actor) {
     q.run('INSERT INTO payment_events(appointment_id,from_status,to_status,amount,method,note,actor,created_at) VALUES(?,?,?,?,?,?,?,?)',
       a.id, a.payment_status, to, amount, method, note, actor, now);
     if (to === 'verified') {
-      q.run(`UPDATE appointments SET status = 'confirmed', updated_at = ? WHERE id = ?`, now, a.id);
-      q.run('INSERT INTO incomes(appointment_id,amount,method,concept,created_at) VALUES(?,?,?,?,?)', a.id, amount, method, 'Depósito verificado', now);
-      apptEvent(a.id, 'confirmed', `Pago verificado (${amount})`, actor);
+      q.run('INSERT INTO incomes(appointment_id,amount,method,concept,kind,created_at) VALUES(?,?,?,?,?,?)', a.id, amount, method, 'Depósito verificado', 'deposit', now);
+      if (ready) {
+        q.run(`UPDATE appointments SET status = 'confirmed', updated_at = ? WHERE id = ?`, now, a.id);
+        apptEvent(a.id, 'confirmed', `Pago verificado (${amount})`, actor);
+      } else apptEvent(a.id, 'payment', `Pago verificado (${amount}); faltan aprobaciones del cliente para confirmar`, actor);
     }
   });
   const updated = get(a.id);
-  if (to === 'verified') { reserveFlashIfExclusive(updated); N.notifyClient('payment_verified', updated); }
+  if (to === 'verified') { if (ready) reserveFlashIfExclusive(updated); N.notifyClient(ready ? 'payment_verified' : 'payment_received', updated); }
   if (to === 'rejected') N.notifyClient('payment_rejected', updated, { note });
   return updated;
 }
@@ -326,4 +355,5 @@ function createManual(body, actor) {
 module.exports = {
   get, createHold, releaseHold, createPublicBooking, findForClient, clientView, uploadProof, cancel,
   approve, reschedule, paymentTransition, setStatus, createManual,
+  setSlot, durationFor, reserveFlashIfExclusive, releaseFlashIfNeeded, ACTIVE,
 };

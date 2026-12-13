@@ -7,6 +7,8 @@ for (const d of [cfg.DATA_DIR, cfg.UPLOADS_PUBLIC, cfg.UPLOADS_PRIVATE, cfg.BACK
 
 const db = new DatabaseSync(cfg.DB_FILE);
 db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+// La base de datos solo la lee el proceso del servidor (en Linux: permisos 600). Nunca se sirve por HTTP.
+try { fs.chmodSync(cfg.DB_FILE, 0o600); } catch {}
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS settings (
@@ -137,7 +139,7 @@ CREATE TABLE IF NOT EXISTS appointments (
   date TEXT,                     -- NULL mientras la solicitud está en revisión sin fecha
   start_time TEXT,
   end_time TEXT,
-  status TEXT NOT NULL,          -- pending_review | awaiting_deposit | confirmed | completed | cancelled | no_show
+  status TEXT NOT NULL,          -- pending_review (nueva) | in_review | design_pending | quote_sent | awaiting_deposit | confirmed | completed | cancelled | rejected | no_show
   payment_status TEXT NOT NULL,  -- pending | proof_received | in_review | verified | rejected | not_required
   deposit_amount REAL,
   client_name TEXT NOT NULL,
@@ -226,6 +228,80 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 `;
 db.exec(SCHEMA);
+
+// ---------- Migraciones (idempotentes: se pueden ejecutar en cada arranque) ----------
+function addColumn(table, col, def) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+}
+addColumn('admins', 'role', "TEXT NOT NULL DEFAULT 'owner'");      // owner | staff
+addColumn('admins', 'name', "TEXT NOT NULL DEFAULT ''");
+addColumn('appointments', 'preferred_date', 'TEXT');                // fecha preferida (solicitudes sin horario)
+addColumn('appointments', 'preferred_time', "TEXT NOT NULL DEFAULT ''");
+addColumn('appointments', 'price_final', 'REAL');                   // precio final del presupuesto
+addColumn('appointments', 'deposit_mode', "TEXT NOT NULL DEFAULT 'fixed'"); // fixed | percent
+addColumn('appointments', 'deposit_value', 'REAL');
+addColumn('appointments', 'quote_note', "TEXT NOT NULL DEFAULT ''");
+addColumn('appointments', 'quote_sent_at', 'INTEGER');
+addColumn('appointments', 'quote_accepted_at', 'INTEGER');
+addColumn('appointments', 'date_proposed_at', 'INTEGER');
+addColumn('appointments', 'date_confirmed_at', 'INTEGER');
+addColumn('appointments', 'reject_reason', "TEXT NOT NULL DEFAULT ''");
+addColumn('appointments', 'session_minutes', 'INTEGER');            // duración estimada de la sesión
+addColumn('appointments', 'stripe_session_id', 'TEXT');
+addColumn('incomes', 'reference', "TEXT NOT NULL DEFAULT ''");      // id de pago externo (Stripe)
+addColumn('incomes', 'kind', "TEXT NOT NULL DEFAULT 'deposit'");    // deposit | payment
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS designs (
+  id INTEGER PRIMARY KEY,
+  appointment_id INTEGER NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,
+  stored_name TEXT NOT NULL,
+  original_name TEXT NOT NULL DEFAULT '',
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL,            -- sent | approved | changes_requested | superseded
+  client_comment TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL,
+  responded_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_designs_appt ON designs(appointment_id);
+
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY,
+  appointment_id INTEGER NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,
+  sender TEXT NOT NULL,            -- admin | client
+  author TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL DEFAULT 'message', -- message | changes_request
+  body TEXT NOT NULL,
+  read_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_messages_appt ON messages(appointment_id);
+
+CREATE TABLE IF NOT EXISTS client_notes (
+  client_key TEXT PRIMARY KEY,     -- correo en minúsculas o "tel:" + dígitos
+  notes TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS password_resets (
+  token_hash TEXT PRIMARY KEY,
+  admin_id INTEGER NOT NULL REFERENCES admins(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL,
+  used_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS stripe_events (
+  id TEXT PRIMARY KEY,             -- evita procesar dos veces el mismo webhook
+  type TEXT NOT NULL,
+  appointment_id INTEGER,
+  created_at INTEGER NOT NULL
+);
+`);
 
 const q = {
   get: (sql, ...p) => db.prepare(sql).get(...p),

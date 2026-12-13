@@ -30,3 +30,18 @@ services:
         sync: false
       - key: ADMIN_PASSWORD
         sync: false          # mínimo 10 caracteres con letras y números; bórrala tras el primer inicio
+      # Opcionales: se pueden dejar vacías y completar después en Render → Environment
+      - key: STRIPE_SECRET_KEY
+        sync: false          # sk_test_… para empezar (las sk_live_ se bloquean salvo STRIPE_ALLOW_LIVE=1)
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false          # whsec_… del endpoint https://TU-SITIO/api/stripe/webhook
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      - key: ADMIN_NOTIFY_EMAIL
+        sync: false

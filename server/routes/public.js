@@ -4,9 +4,12 @@ const U = require('../util');
 const A = require('../availability');
 const B = require('../bookings');
 const { publicSite } = require('../content');
-const { clientUpload } = require('../uploads');
+const fs = require('fs');
+const { clientUpload, privatePath } = require('../uploads');
 const { rateLimit } = require('../auth');
 const { q } = require('../db');
+const W = require('../workflow');
+const STRIPE = require('../stripe');
 
 const r = express.Router();
 const noStore = (req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); };
@@ -59,6 +62,37 @@ r.post('/bookings/:code/cancel', express.json(), (req, res) => {
   const a = B.findForClient(req.params.code, tokenOf(req));
   const reason = U.str(req.body?.reason, { max: 300, label: 'Motivo' });
   res.json(B.clientView(B.cancel(a, { by: 'client', reason })));
+});
+
+// ---------- Seguimiento del cliente: diseño, presupuesto, fecha, mensajes y pago ----------
+// Todas las rutas exigen el token secreto del enlace: un cliente nunca puede ver datos de otro.
+const actLimit = rateLimit({ windowMs: 10 * 60e3, max: 40 });
+const msgLimit = rateLimit({ windowMs: 60 * 60e3, max: 30, message: 'Has enviado muchos mensajes. Intenta más tarde.' });
+const clientAct = (fn) => (req, res) => {
+  const a = B.findForClient(req.params.code, tokenOf(req));
+  res.json(B.clientView(fn(a, req.body || {}, req)));
+};
+r.post('/bookings/:code/designs/:id/respond', actLimit, express.json(), clientAct((a, b, req) => W.clientDesignResponse(a, req.params.id, b)));
+r.post('/bookings/:code/accept-quote', actLimit, express.json(), clientAct((a) => W.clientAcceptQuote(a)));
+r.post('/bookings/:code/confirm-date', actLimit, express.json(), clientAct((a) => W.clientConfirmDate(a)));
+r.post('/bookings/:code/messages', msgLimit, express.json(), clientAct((a, b) => W.clientMessage(a, b)));
+r.post('/bookings/:code/references', proofLimit, clientUpload.any(), (req, res) => {
+  const a = B.findForClient(req.params.code, tokenOf(req));
+  res.json(B.clientView(W.clientAddReferences(a, req.files)));
+});
+r.get('/bookings/:code/designs/:id/file', noStore, (req, res) => {
+  const a = B.findForClient(req.params.code, tokenOf(req));
+  const d = q.get(`SELECT * FROM designs WHERE id = ? AND appointment_id = ? AND status != 'superseded'`, U.int(req.params.id), a.id);
+  const p = d && privatePath(d.stored_name);
+  if (!p || !fs.existsSync(p)) throw new U.HttpError(404, 'Archivo no encontrado.');
+  res.setHeader('Content-Type', d.mime);
+  res.setHeader('Content-Security-Policy', "default-src 'none'");
+  fs.createReadStream(p).pipe(res);
+});
+const payLimit = rateLimit({ windowMs: 10 * 60e3, max: 10 });
+r.post('/bookings/:code/checkout', payLimit, express.json(), async (req, res) => {
+  const a = B.findForClient(req.params.code, tokenOf(req));
+  res.json(await STRIPE.createCheckout(a));
 });
 
 module.exports = r;

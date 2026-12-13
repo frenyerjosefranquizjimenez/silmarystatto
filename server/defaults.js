@@ -8,6 +8,7 @@ module.exports = {
   site: {
     brandName: 'SILMARYS FONTANILLA',
     studioName: 'MUSE TATTOO',
+    logo: '',                     // logotipo opcional (se sube desde el panel); si está vacío se usa el nombre
     heroEyebrow: 'Irving, Texas · Dallas–Fort Worth',
     heroTitle: 'SILMARYS FONTANILLA',
     heroSubtitle: 'TATTOO ARTIST',

@@ -37,7 +37,7 @@
   const addMonths = (m, n) => { const [y, mo] = m.split('-').map(Number); const d = new Date(Date.UTC(y, mo - 1 + n, 1)); return d.toISOString().slice(0, 7); };
   const addDaysStr = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
   const waLink = (msg) => { const n = String(DATA.contact.whatsapp || '').replace(/\D/g, ''); return n ? `https://wa.me/${n}?text=${encodeURIComponent(msg || DATA.contact.whatsappMessage || '')}` : null; };
-  const statusLabel = { pending_review: 'En revisión', awaiting_deposit: 'Pendiente de depósito', confirmed: 'Confirmada', completed: 'Realizada', cancelled: 'Cancelada', no_show: 'No asistió' };
+  const statusLabel = { pending_review: 'Nueva solicitud', in_review: 'En revisión', design_pending: 'Diseño por aprobar', quote_sent: 'Presupuesto enviado', awaiting_deposit: 'Pendiente de depósito', confirmed: 'Confirmada', completed: 'Realizada', cancelled: 'Cancelada', rejected: 'Rechazada', no_show: 'No asistió' };
   const payLabel = { pending: 'Pago pendiente', proof_received: 'Comprobante recibido', in_review: 'En revisión', verified: 'Pago verificado', rejected: 'Pago rechazado', not_required: 'Sin depósito' };
 
   async function api(path, opts = {}) {
@@ -526,13 +526,15 @@
     });
     drawThumbs();
     const form = h('form', { class: 'form', novalidate: true, onsubmit: (e) => { e.preventDefault(); submitDetails(); } },
-      field('client_name', 'Nombre completo', h('input', { class: 'input', autocomplete: 'name', required: true, maxlength: 120 }), { req: true }),
+      field('client_name', 'Nombre y apellido', h('input', { class: 'input', autocomplete: 'name', required: true, maxlength: 120 }), { req: true }),
       field('phone', 'Teléfono (WhatsApp)', h('input', { class: 'input', type: 'tel', autocomplete: 'tel', inputmode: 'tel', required: true, maxlength: 30 }), { req: true }),
       field('email', 'Correo electrónico', h('input', { class: 'input', type: 'email', autocomplete: 'email', required: true, maxlength: 160 }), { req: true, full: true, hint: 'Aquí recibirás la confirmación y los recordatorios.' }),
-      field('tattoo_type', 'Tipo de tatuaje', sel(TATTOO_TYPES)),
+      field('tattoo_type', 'Estilo de tatuaje', sel(TATTOO_TYPES)),
       field('size', 'Tamaño aproximado', sel(SIZES)),
       field('body_part', 'Parte del cuerpo', h('input', { class: 'input', maxlength: 80, list: 'bodyParts', placeholder: 'Ej. antebrazo, espalda, muñeca' })),
       field('budget', 'Presupuesto aproximado', h('input', { class: 'input', maxlength: 60, inputmode: 'decimal', placeholder: 'Ej. $150' })),
+      s.requires_review && field('preferred_date', 'Fecha preferida (opcional)', h('input', { class: 'input', type: 'date', min: DATA.today }), { hint: 'La fecha final se confirma con la propuesta.' }),
+      s.requires_review && field('preferred_time', 'Horario preferido (opcional)', sel(['Mañana', 'Mediodía', 'Tarde', 'Noche', 'Cualquier horario'])),
       field('description', 'Describe tu idea', h('textarea', { class: 'input', maxlength: 3000, placeholder: 'Cuéntame qué quieres tatuarte, estilo, detalles, colores…' }), { full: true, req: !!s.requires_review }),
       h('div', { class: 'field field--full' }, h('label', null, 'Fotos de referencia (opcional, hasta 5)'),
         h('div', { class: 'dropzone' }, fileInput, h('span', null, '📎 Toca para subir fotos o arrástralas aquí'), h('br'), h('span', { class: 'hint' }, 'JPG, PNG, WEBP o HEIC · máx. 10 MB c/u')), thumbs),
@@ -550,7 +552,7 @@
       const v = String(W.form[k] || '').trim();
       if (!v) { const el = $('#f_' + k); el?.classList.add('is-invalid'); el?.focus(); toast('Completa ' + label + '.', true); return; }
     }
-    if (String(W.form.client_name).trim().length < 3) { toast('Escribe tu nombre completo.', true); return; }
+    if (String(W.form.client_name).trim().split(/\s+/).length < 2) { $('#f_client_name')?.classList.add('is-invalid'); toast('Escribe tu nombre y apellido.', true); return; }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(W.form.email).trim())) { $('#f_email').classList.add('is-invalid'); toast('Revisa tu correo electrónico.', true); return; }
     if (String(W.form.phone).replace(/\D/g, '').length < 7) { $('#f_phone').classList.add('is-invalid'); toast('Revisa tu número de teléfono.', true); return; }
     W.form.website = $('#f_website')?.value || '';
@@ -580,6 +582,7 @@
         row('Depósito requerido', depositText(s), 'hl'),
         row('Nombre', W.form.client_name), row('Teléfono', W.form.phone), row('Correo', W.form.email),
         row('Tatuaje', [W.form.tattoo_type, W.form.size, W.form.body_part].filter(Boolean).join(' · ')),
+        row('Fecha preferida', W.form.preferred_date && fmtDate(W.form.preferred_date, { weekday: 'long', day: 'numeric', month: 'long' }) + (W.form.preferred_time ? ' · ' + W.form.preferred_time : '')),
         row('Idea', W.form.description), row('Presupuesto', W.form.budget),
         row('Referencias', W.files.length ? `${W.files.length} foto${W.files.length > 1 ? 's' : ''}` : '')),
       h('div', { class: 'paywarn paywarn--compact' }, h('p', { class: 'paywarn__label' }, 'Importante'),
@@ -600,6 +603,7 @@
     if (s.slug === 'flash' && W.flashId) fd.append('flash_id', W.flashId);
     if (!s.requires_review) { fd.append('date', W.date); fd.append('start_time', W.time); fd.append('hold_token', W.hold?.token || ''); }
     for (const k of ['client_name', 'phone', 'email', 'tattoo_type', 'size', 'body_part', 'description', 'budget', 'website']) fd.append(k, W.form[k] || '');
+    if (s.requires_review) { fd.append('preferred_date', W.form.preferred_date || ''); fd.append('preferred_time', W.form.preferred_time || ''); }
     fd.append('accept_policies', W.accept ? '1' : '0');
     W.files.forEach((f) => fd.append('references', f, f.name));
     try {
@@ -644,7 +648,7 @@
     const link = location.origin + manageUrl({ code, token });
     const copy = h('button', { class: 'btn btn--ghost btn--sm', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(link); toast('Enlace copiado.'); } catch { toast('Copia el enlace manualmente.', true); } } }, 'Copiar');
     let next;
-    if (!b.date) next = [h('p', null, 'Silmarys revisará tu idea y te propondrá fecha y cotización. Te avisaremos por correo y podrás ver el estado en tu enlace privado.')];
+    if (!b.date) next = [h('p', null, 'Silmarys revisará tu idea y te enviará el diseño, el presupuesto y una fecha. Te avisaremos por correo y en tu enlace privado podrás aprobarlos, enviarle mensajes y pagar el depósito.')];
     else if (b.payment_status === 'not_required') next = [h('p', null, 'Silmarys revisará tu solicitud y confirmará tu cita. Tu horario queda apartado mientras tanto.')];
     else if (b.deposit_amount == null) next = [h('p', null, 'Tu horario queda apartado. Silmarys revisará tu solicitud y te indicará el monto del depósito para confirmarla.')];
     else if (b.payment_status === 'proof_received') next = [h('p', { class: 'notice' }, 'Comprobante recibido. Tu cita queda pendiente hasta que Silmarys verifique que el dinero llegó a su cuenta.')];

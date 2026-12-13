@@ -40,6 +40,16 @@ app.use('/js', express.static(path.join(PUB, 'js'), { maxAge: cfg.IS_PROD ? '30d
 app.use('/img', express.static(path.join(PUB, 'img'), { maxAge: '30d' }));
 app.get('/favicon.ico', (req, res) => res.redirect(301, '/img/favicon.svg'));
 
+// Webhook de Stripe: necesita el cuerpo sin procesar para verificar la firma. Solo se aceptan eventos firmados.
+app.post('/api/stripe/webhook', express.raw({ type: '*/*', limit: '1mb' }), (req, res) => {
+  const STRIPE = require('./stripe');
+  if (!STRIPE.verifySignature(req.body, req.get('stripe-signature'))) return res.status(400).json({ error: 'Firma no válida.' });
+  let event;
+  try { event = JSON.parse(req.body.toString('utf8')); } catch { return res.status(400).json({ error: 'JSON no válido.' }); }
+  try { res.json({ received: true, ...STRIPE.handleEvent(event) }); }
+  catch (e) { console.error('[stripe webhook]', e); res.status(500).json({ error: 'Error al procesar el evento.' }); }
+});
+
 app.use('/api/public', require('./routes/public'));
 app.use('/api/admin', require('./routes/admin'));
 
@@ -116,7 +126,9 @@ async function start() {
       console.log(`  Panel: ${cfg.SITE_URL}/admin`);
       if (!admins) console.log('  ⚠  No hay cuenta de administradora. Crea una con:  npm run create-admin');
       const ns = N.status();
-      console.log(`  Correo: ${ns.email ? 'configurado' : 'NO configurado'} · WhatsApp API: ${ns.whatsapp ? 'configurado' : 'NO configurado'}\n`);
+      const st = require('./stripe').status();
+      console.log(`  Correo: ${ns.email ? 'configurado' : 'NO configurado'} · WhatsApp API: ${ns.whatsapp ? 'configurado' : 'NO configurado'}`);
+      console.log(`  Stripe: ${st.ready ? `configurado (modo ${st.mode === 'test' ? 'PRUEBA' : 'REAL'})` : 'NO configurado — ' + st.reason}\n`);
       resolve(server);
     });
   });

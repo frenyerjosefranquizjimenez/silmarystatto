@@ -56,10 +56,13 @@ Nada de esto se inventó; queda vacío o marcado hasta que ella lo confirme:
 ## Cómo funciona
 
 - **Reserva**: servicio → fecha → hora → datos y referencias → resumen + aceptar políticas → pago. Al elegir hora se crea un **bloqueo temporal**; si el cliente no termina a tiempo, se libera solo. La confirmación final se hace en una transacción exclusiva, así que dos personas no pueden quedarse con el mismo horario (ni con horarios que se solapen).
-- **Diseño personalizado**: el cliente envía idea y fotos sin fecha; Silmarys revisa y en el panel “Aprueba / propone fecha” con el depósito.
-- **Pagos**: el cliente sube su comprobante → “Comprobante recibido”. **Nunca se confirma automáticamente.** Solo Silmarys, marcando que verificó en su cuenta que el dinero llegó a nombre de SILMARYS FONTANILLA, puede pasarlo a “Pago verificado”, lo que confirma la cita, registra el ingreso y guarda el historial.
+- **Diseño personalizado (flujo completo)**: el cliente envía idea, fotos, tamaño, zona, presupuesto y fecha/horario preferidos → aparece en Panel → Solicitudes como *Nueva solicitud* → la artista la marca *En revisión*, sube su **propuesta de diseño**, envía el **presupuesto** (precio final, depósito fijo o en %, duración) y **propone fecha** → el cliente, desde su enlace privado, aprueba el diseño (o pide cambios), acepta el presupuesto y confirma la fecha → *Esperando depósito* → paga con tarjeta (Stripe) o por transferencia → *Cita confirmada*, el horario queda bloqueado y ambos reciben confirmación. Estados: Nueva solicitud, En revisión, Diseño pendiente de aprobación, Presupuesto enviado, Esperando depósito, Cita confirmada, Cita completada, Cancelada, Rechazada.
+- **Mensajes**: chat privado por solicitud entre la artista y el cliente (el cliente responde y sube más referencias desde su enlace).
+- **Pago con tarjeta (Stripe Checkout, opcional)**: el cliente paga en la página segura de Stripe; el servidor solo confirma cuando llega el **webhook firmado** de Stripe (firma HMAC verificada, eventos duplicados ignorados). Nunca se guardan datos de tarjeta. La cita se confirma sola si diseño, presupuesto y fecha ya están aceptados.
+- **Pagos por transferencia**: el cliente sube su comprobante → “Comprobante recibido”. **Un comprobante nunca confirma automáticamente.** Solo Silmarys, marcando que verificó en su cuenta que el dinero llegó a nombre de SILMARYS FONTANILLA, puede pasarlo a “Pago verificado”, lo que confirma la cita, registra el ingreso y guarda el historial.
 - **Calendario público**: solo estados (Disponible / Ocupado / No disponible); nunca nombres ni datos.
-- **Enlace privado del cliente** (`/reserva/CÓDIGO?t=…`): ver estado, subir comprobantes, cancelar.
+- **Enlace privado del cliente** (`/reserva/CÓDIGO?t=…`): progreso, diseño, presupuesto, fecha, pago, mensajes, comprobantes y cancelación. Solo funciona con su token: nadie puede ver datos de otro cliente.
+- **Panel**: Dashboard (estadísticas y gráficos de ingresos/reservas), Solicitudes, Calendario (día / semana / mes, horario con descansos, vacaciones), Diseños, Clientes (CRM con historial, pagos, saldo, notas privadas, búsqueda, filtros y exportación CSV), Mensajes, Pagos (registro de depósitos y saldos), Notificaciones y Configuración (negocio, logotipo, contacto, horario, servicios y precios, galería, políticas, usuarios). Usuarios con rol *Propietaria* (todo) o *Equipo* (sin configuración ni usuarios). Recuperación de contraseña por correo.
 - **Promociones**: aparecen solas cuando están vigentes y desaparecen al vencer; las futuras salen en “Próximamente”. Repetición semanal (días de la semana) o mensual (días del mes).
 - **Flash exclusivo**: pasa a “Reservado” al confirmarse la cita; vuelve a “Disponible” si se cancela.
 
@@ -67,10 +70,12 @@ Nada de esto se inventó; queda vacío o marcado hasta que ella lo confirme:
 
 Siempre hay avisos dentro del panel. Correo y WhatsApp se activan con variables de entorno (copia `.env.example` a `.env`). Sin credenciales **no se simula nada**: cada mensaje queda registrado como “Canal no configurado” en Panel → Notificaciones.
 
-- **Correo (recomendado primero)**: cualquier SMTP (Google Workspace, Zoho, Brevo, Resend, Amazon SES). Completa `SMTP_*`. Envía confirmaciones, cambios, cancelaciones y recordatorios 48 h / 24 h.
+- **Correo (recomendado primero)**: cualquier SMTP (Google Workspace, Zoho, Brevo, Resend, Amazon SES). Completa `SMTP_*`. Envía: solicitud recibida, diseño/presupuesto enviado, fecha propuesta, pago recibido, cita confirmada/modificada/cancelada, mensajes, recordatorios 48 h / 24 h y recuperación de contraseña; a la artista: nueva solicitud, diseño aprobado o con cambios, presupuesto aceptado, fecha confirmada, depósito pagado y mensajes.
 - **WhatsApp Cloud API**: requiere cuenta de Meta Business, un número verificado y token permanente (`WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`). Importante: Meta solo permite mensajes de texto libre dentro de las 24 h posteriores a que el cliente escriba; para recordatorios hay que **aprobar plantillas** en Meta y adaptar `server/notify.js` a envío por plantilla. Mientras tanto, el panel tiene el botón “Escribir por WhatsApp” en cada cita (abre WhatsApp con el mensaje y el enlace del cliente).
 
 ## Publicar en internet (producción)
+
+➡️ Guía paso a paso (Hostinger, GitHub, credenciales, primera cuenta, Stripe y correo): **[DESPLIEGUE-HOSTINGER.md](DESPLIEGUE-HOSTINGER.md)**.
 
 Necesita un servidor con **disco persistente** (la base de datos y las fotos viven en `DATA_DIR`):
 
@@ -90,5 +95,6 @@ Contraseña con scrypt · sesiones con cookie HttpOnly/SameSite=Strict (Secure e
 - Dominio, hosting con disco persistente y HTTPS.
 - Datos reales de Silmarys listados arriba (horario, depósitos, Zelle, políticas, WhatsApp, TikTok).
 - Credenciales SMTP (y opcionalmente WhatsApp Cloud API con plantillas aprobadas).
-- Cobro automático en línea (Stripe/Square) no está activo: hoy los depósitos son por Zelle u otros métodos con verificación manual, como se pidió. Se puede añadir cuando se elija proveedor.
+- Stripe: el código está listo y probado contra un Stripe **simulado** local (pruebas automáticas), pero **no está verificado contra la cuenta real de Stripe** hasta que se pongan las claves de prueba y se haga un pago de prueba (ver la guía). Sin claves, el botón de pago con tarjeta no aparece y se usa la transferencia con verificación manual.
+- Correo: probado contra un buzón SMTP local; **no verificado con el proveedor real** hasta configurar `SMTP_*`.
 - Revisión legal de las políticas (requisitos de edad en Texas, reembolsos) por parte de Silmarys.

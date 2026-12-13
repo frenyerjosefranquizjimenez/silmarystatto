@@ -46,6 +46,13 @@ function jsonLd(data) {
   return JSON.stringify(ld).replace(/</g, '\\u003c');
 }
 
+// Logotipo subido desde el panel o, si no hay, monograma con las iniciales del nombre del negocio
+function brandMark(s) {
+  if (s.logo) return `<img class="brand__logo" src="${e(s.logo)}" alt="">`;
+  const initials = String(s.brandName || '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+  return `<span class="brand__mono" aria-hidden="true">${e(initials || '•')}</span>`;
+}
+
 function renderIndex(reqPath = '/') {
   const data = publicSite();
   const s = data.site;
@@ -55,7 +62,7 @@ function renderIndex(reqPath = '/') {
     TITLE: e(title), DESCRIPTION: e(data.seo.description), CANONICAL: e(cfg.SITE_URL + (reqPath === '/' ? '/' : reqPath)),
     OG_IMAGE: e(abs(data.seo.ogImage || s.heroImage)), SITE_URL: e(cfg.SITE_URL), JSONLD: jsonLd(data),
     INITIAL_DATA: JSON.stringify(data).replace(/</g, '\\u003c'),
-    BRAND: e(s.brandName), HERO_IMAGE: e(s.heroImage || ''), HERO_IMAGE_SM: e(s.heroImageSm || s.heroImage || ''),
+    BRAND: e(s.brandName), BRAND_MARK: brandMark(s), HERO_IMAGE: e(s.heroImage || ''), HERO_IMAGE_SM: e(s.heroImageSm || s.heroImage || ''),
     HERO_EYEBROW: e(s.heroEyebrow), HERO_TITLE: e(s.heroTitle), HERO_SUBTITLE: e(s.heroSubtitle), HERO_PHRASE: e(s.heroPhrase),
     CTA_EXPLORE: e(s.ctaExplore), CTA_BOOK: e(s.ctaBook), NAV: nav,
     CSS: asset('css/site.css'), JS: asset('js/site.js'), SECTION: e(reqPath.replace(/^\//, '')),
