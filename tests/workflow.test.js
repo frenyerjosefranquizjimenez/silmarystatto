@@ -106,7 +106,7 @@ test.before(async () => {
   Object.assign(process.env, {
     DATA_DIR: TMP, PORT: String(PORT), SITE_URL: BASE,
     STRIPE_SECRET_KEY: 'sk_test_solo_para_pruebas', STRIPE_WEBHOOK_SECRET: WHSEC, STRIPE_API_BASE: `http://127.0.0.1:${stripePort}`,
-    SMTP_HOST: '127.0.0.1', SMTP_PORT: String(smtpPort), SMTP_SECURE: 'false', SMTP_FROM: 'Estudio <no-reply@example.test>', ADMIN_NOTIFY_EMAIL: 'artista@example.test',
+    SMTP_HOST: '127.0.0.1', SMTP_PORT: String(smtpPort), SMTP_SECURE: 'false', SMTP_FROM: 'Estudio <no-reply@example.test>', ADMIN_NOTIFY_EMAIL: 'artista@example.test', MAILING_PAUSE_MS: '0',
   });
   for (const k of ['SMTP_USER', 'SMTP_PASS', 'WHATSAPP_TOKEN', 'STRIPE_ALLOW_LIVE']) delete process.env[k];
   ({ q } = require('../server/db'));
@@ -291,6 +291,32 @@ test('8. mensajes y CRM con notas privadas y CSV', async () => {
   assert.ok(text.includes("'=Piel sensible"), 'protección contra inyección de fórmulas');
 });
 
+test('8b. widget del inicio: respuesta del panel visible para el cliente, no leídos y acceso en dispositivo nuevo', async () => {
+  const url = `/api/public/bookings/${booking.code}/messages`;
+  assert.equal((await call('GET', url)).status, 404, 'sin token no hay mensajes');
+  const before = (await call('GET', url, { token: booking.token })).data;
+  await call('POST', `/api/public/bookings/${booking.code}/messages/read`, { token: booking.token, body: {} });
+  assert.equal((await call('GET', url, { token: booking.token })).data.unread, 0);
+  assert.ok(before.unread >= 1, 'el mensaje de la artista cuenta como no leído para el cliente');
+  // La artista responde desde el panel → aparece al instante en la consulta del widget
+  assert.equal((await call('POST', `/api/admin/appointments/${apptId}/message`, { admin: true, body: { body: 'Respuesta desde el panel' } })).status, 200);
+  const after = (await call('GET', url, { token: booking.token })).data;
+  assert.equal(after.unread, 1);
+  assert.equal(after.messages.at(-1).body, 'Respuesta desde el panel');
+  assert.equal(after.messages.at(-1).sender, 'admin');
+  assert.ok(!('access_token' in after) && !('email' in after), 'no expone datos privados');
+  await call('POST', `/api/public/bookings/${booking.code}/messages/read`, { token: booking.token, body: {} });
+  assert.equal((await call('GET', url, { token: booking.token })).data.unread, 0);
+  // Dispositivo nuevo: código + correo o teléfono de ESA reserva
+  assert.equal((await call('POST', '/api/public/bookings/lookup', { body: { code: booking.code, contact: 'otra@example.test' } })).status, 404);
+  assert.equal((await call('POST', '/api/public/bookings/lookup', { body: { code: booking.code, contact: '214 555 0199' } })).status, 404);
+  const byEmail = await call('POST', '/api/public/bookings/lookup', { body: { code: booking.code.toLowerCase(), contact: CLIENT_EMAIL.toUpperCase() } });
+  assert.equal(byEmail.status, 200);
+  assert.equal(byEmail.data.token, booking.token);
+  const byPhone = await call('POST', '/api/public/bookings/lookup', { body: { code: booking.code, contact: '(214) 555-0100' } });
+  assert.equal(byPhone.data.token, booking.token);
+});
+
 test('9. persistencia tras cerrar sesión y volver a entrar', async () => {
   assert.equal((await call('POST', '/api/admin/logout', { admin: true, body: {} })).status, 200);
   assert.equal((await call('GET', '/api/admin/me', { admin: true })).status, 401, 'la sesión cerrada ya no sirve');
@@ -298,7 +324,7 @@ test('9. persistencia tras cerrar sesión y volver a entrar', async () => {
   const d = await call('GET', '/api/admin/appointments/' + apptId, { admin: true });
   assert.equal(d.data.status, 'confirmed');
   assert.equal(d.data.designs.length, 1);
-  assert.equal(d.data.messages.length, 2);
+  assert.equal(d.data.messages.length, 3);
 });
 
 test('10. roles: el equipo no puede cambiar la configuración', async () => {
@@ -334,4 +360,51 @@ test('12. la cancelación libera el horario y avisa de reembolso si ya pagó', a
   const svc = q.get(`SELECT id FROM services WHERE slug = 'continuacion'`);
   const day = await call('GET', `/api/public/availability/day?date=${DATE}&service=${svc.id}`);
   assert.ok(day.data.starts.includes('15:00'), 'el horario vuelve a estar libre');
+});
+
+test('13. promociones por correo: lista, vista previa, confirmación, envío y baja', async () => {
+  const m = await call('GET', '/api/admin/mailing', { admin: true });
+  assert.equal(m.status, 200);
+  assert.equal(m.data.emailReady, true);
+  assert.ok(m.data.list.some((c) => c.email === CLIENT_EMAIL), 'los correos de las reservas entran solos en la lista');
+  // Añadir a mano y evitar duplicados
+  assert.equal((await call('POST', '/api/admin/mailing', { admin: true, body: { email: 'Fan@Example.test', name: 'Fan' } })).status, 201);
+  assert.equal((await call('POST', '/api/admin/mailing', { admin: true, body: { email: 'fan@example.test' } })).status, 400);
+  const list = (await call('GET', '/api/admin/mailing', { admin: true })).data;
+  const promo = { subject: 'Promo de prueba', title: 'Fine line <b>20 %</b>', body: 'Línea 1\n\nLínea 2', deadline: U.addDays(U.todayLocal(), 15), cta_label: 'Reservar', cta_url: 'https://example.test/#reservar' };
+  // Vista previa: valida campos y escapa el HTML
+  assert.equal((await call('POST', '/api/admin/campaigns/preview', { admin: true, body: { ...promo, subject: '' } })).status, 400);
+  assert.equal((await call('POST', '/api/admin/campaigns/preview', { admin: true, body: { ...promo, cta_url: 'javascript:alert(1)' } })).status, 400);
+  const pv = await call('POST', '/api/admin/campaigns/preview', { admin: true, body: promo });
+  assert.ok(pv.data.html.includes('Fine line &lt;b&gt;20 %&lt;/b&gt;') && !pv.data.html.includes('<b>20'), 'el contenido se escapa');
+  assert.ok(pv.data.html.includes('Darme de baja'));
+  // Confirmación con la cantidad correcta (evita envíos por accidente)
+  assert.equal((await call('POST', '/api/admin/campaigns', { admin: true, body: { ...promo, confirm_count: list.active + 5 } })).status, 400);
+  const before = mails.length;
+  const c = await call('POST', '/api/admin/campaigns', { admin: true, body: { ...promo, confirm_count: list.active } });
+  assert.equal(c.status, 201, JSON.stringify(c.data));
+  const done = await (async () => { for (let i = 0; i < 80; i++) { const r = (await call('GET', '/api/admin/campaigns/' + c.data.id, { admin: true })).data; if (r.status !== 'sending') return r; await new Promise((x) => setTimeout(x, 100)); } return null; })();
+  assert.equal(done.status, 'sent', JSON.stringify(done));
+  assert.equal(done.sent, list.active);
+  const got = mails.slice(before).filter((x) => /Promo de prueba/.test(mailText(x)));
+  assert.equal(got.length, list.active, 'un correo por destinatario');
+  const toClient = got.find((x) => x.to.includes(CLIENT_EMAIL));
+  assert.ok(toClient && /List-Unsubscribe:/i.test(toClient.raw), 'incluye cabecera de baja');
+  // Baja con el enlace del correo
+  const link = mailText(toClient).match(/\/baja\?e=([^&\s"]+)&(?:amp;)?t=([A-Za-z0-9_-]+)/);
+  assert.ok(link, 'el correo trae enlace de baja');
+  const e = decodeURIComponent(link[1]); const t = link[2];
+  assert.equal((await fetch(`${BASE}/baja?e=${encodeURIComponent(e)}&t=${t}`)).status, 200);
+  const bad = await fetch(BASE + '/baja', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ e, t: 'x'.repeat(32) }) });
+  assert.equal(bad.status, 400);
+  const okb = await fetch(BASE + '/baja', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ e, t }) });
+  assert.equal(okb.status, 200);
+  const after = (await call('GET', '/api/admin/mailing?filter=unsubscribed', { admin: true })).data;
+  assert.ok(after.list.some((x) => x.email === CLIENT_EMAIL && x.unsubscribed_by === 'cliente'));
+  assert.equal(after.active, list.active - 1);
+  assert.equal((await call('POST', '/api/admin/mailing', { admin: true, body: { email: CLIENT_EMAIL } })).status, 400, 'no se puede volver a suscribir a quien se dio de baja');
+  // El equipo no puede enviar campañas
+  const staff = await login('equipo@example.test', 'clave-equipo-789');
+  assert.equal((await call('GET', '/api/admin/mailing', { admin: true, ck: staff })).status, 403);
+  assert.equal((await call('POST', '/api/admin/campaigns', { admin: true, ck: staff, body: promo })).status, 403);
 });

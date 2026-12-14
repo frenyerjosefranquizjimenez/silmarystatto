@@ -113,7 +113,7 @@
   let ME = null; let unread = 0;
   const NAV = [
     ['#/', 'Dashboard', 'home'], ['#/solicitudes', 'Solicitudes', 'list'], ['#/calendario', 'Calendario', 'cal'], ['#/disenos', 'Diseños', 'pen'],
-    ['#/clientes', 'Clientes', 'users'], ['#/mensajes', 'Mensajes', 'chat'], ['#/pagos', 'Pagos', 'pay'], ['#/notificaciones', 'Notificaciones', 'bell'],
+    ['#/clientes', 'Clientes', 'users'], ['#/mensajes', 'Mensajes', 'chat'], ['#/pagos', 'Pagos', 'pay'], ['#/correos', 'Promociones por correo', 'mail', 'owner'], ['#/notificaciones', 'Notificaciones', 'bell'],
     ['#/configuracion', 'Configuración', 'gear'],
   ];
   // Subpáginas que se muestran dentro de "Configuración"
@@ -126,6 +126,7 @@
     return route.startsWith(href);
   };
   const ICON = {
+    mail: '<path d="M3 6h18v12H3z"/><path d="M3 7l9 6 9-6"/>',
     home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
     list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
     pay: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/>',
@@ -145,7 +146,7 @@
     const badgeFor = (href) => ({ '#/notificaciones': unread, '#/mensajes': ME.unreadMsg, '#/solicitudes': ME.newReq, '#/pagos': ME.pendingPay }[href] || null);
     const side = h('nav', { class: 'side', id: 'side' },
       h('div', { class: 'side__brand' }, ME.brand?.logo ? h('img', { class: 'side__logo', src: ME.brand.logo, alt: '' }) : h('span', { class: 'mono' }, ME.brand?.initials || '·'), 'PANEL'),
-      ...NAV.map((n) => h('a', { href: n[0], class: navActive(n[0], route) ? 'is-active' : '', onclick: () => $('#side').classList.remove('is-open') },
+      ...NAV.filter((n) => n[3] !== 'owner' || isOwner()).map((n) => h('a', { href: n[0], class: navActive(n[0], route) ? 'is-active' : '', onclick: () => $('#side').classList.remove('is-open') },
         h('span', { class: 'side__item' }, svg(ICON[n[2]]), n[1]), badgeFor(n[0]) ? h('span', { class: 'badge' }, badgeFor(n[0])) : null)),
       h('div', { class: 'side__sep' }),
       h('a', { href: '/', target: '_blank', rel: 'noopener' }, 'Ver sitio público ↗'),
@@ -164,7 +165,7 @@
     '#/pagos': viewPayments, '#/calendario': viewCalendar, '#/clientes': viewClients, '#/promociones': viewPromotions, '#/portafolio': viewPortfolio,
     '#/flash': (a) => viewFlash(a), '#/servicios': (a) => viewServices(a), '#/contenido': viewContent, '#/contacto': viewContact, '#/politicas': viewPolicies,
     '#/notificaciones': viewNotifications, '#/seguridad': viewSecurity,
-    '#/disenos': (a) => viewDesigns(a), '#/mensajes': (a) => viewMessages(a), '#/configuracion': (a) => viewSettingsHub(a), '#/cliente': (a) => viewClient(a),
+    '#/correos': (a) => viewMailing(a), '#/disenos': (a) => viewDesigns(a), '#/mensajes': (a) => viewMessages(a), '#/configuracion': (a) => viewSettingsHub(a), '#/cliente': (a) => viewClient(a),
   };
   let routeSeq = 0;
   async function router() {
@@ -630,6 +631,143 @@
         h('div', { class: 'row' }, h('div', { class: 'row__main' }, h('strong', null, 'Correo electrónico (SMTP)'), h('span', { class: 'small muted' }, 'Avisos a clientes, recordatorios y recuperación de contraseña.')), pill(ME.notify.email ? 'confirmed' : 'not_configured', ME.notify.email ? 'Configurado' : 'No configurado')),
         h('div', { class: 'row' }, h('div', { class: 'row__main' }, h('strong', null, 'WhatsApp Cloud API'), h('span', { class: 'small muted' }, 'Opcional.')), pill(ME.notify.whatsapp ? 'confirmed' : 'not_configured', ME.notify.whatsapp ? 'Configurado' : 'No configurado'))),
         h('p', { class: 'hint', style: 'margin-top:10px' }, 'Las claves se configuran en las variables de entorno del servidor (archivo .env o panel del hosting), nunca aquí: así no quedan expuestas en el navegador. Ver DESPLIEGUE-HOSTINGER.md.')));
+  }
+
+  // ---------- Promociones por correo ----------
+  // El borrador se conserva mientras navegas por el panel (no se pierde al cambiar de sección).
+  let MAIL_DRAFT = null;
+  const CAMP_ST = { sending: 'Enviando…', sent: 'Enviado', partial: 'Enviado con errores', failed: 'Falló', interrupted: 'Interrumpido' };
+  async function viewMailing({ query }) {
+    if (!isOwner()) return page('Promociones por correo', null, h('p', { class: 'notice notice--warn' }, 'Solo la cuenta propietaria puede enviar promociones por correo.'));
+    const filter = query.get('filter') || 'active';
+    const [m, hist] = await Promise.all([api('/mailing?' + new URLSearchParams({ filter, q: query.get('q') || '' })), api('/campaigns')]);
+    const D0 = MAIL_DRAFT || { subject: '', title: '', body: '', deadline: '', with_cta: true, cta_label: 'Reservar mi cita', cta_url: ME.siteUrl + '/#reservar' };
+
+    // --- Formulario de la campaña ---
+    const f = {
+      subject: h('input', { class: 'input', maxlength: 150, placeholder: 'Ej.: 20 % en tatuajes fine line este mes', value: D0.subject }),
+      title: h('input', { class: 'input', maxlength: 150, placeholder: 'Ej.: Promo de aniversario', value: D0.title }),
+      body: h('textarea', { class: 'input', rows: 7, maxlength: 5000, placeholder: 'Cuenta la oferta o la novedad: qué incluye, condiciones, cupos…' }, D0.body),
+      deadline: h('input', { class: 'input', type: 'date', min: ME.today, value: D0.deadline }),
+      with_cta: h('input', { type: 'checkbox', checked: D0.with_cta || null }),
+      cta_label: h('input', { class: 'input', maxlength: 40, value: D0.cta_label }),
+      cta_url: h('input', { class: 'input', type: 'url', value: D0.cta_url }),
+    };
+    const ctaBox = h('div', { class: 'form', hidden: !D0.with_cta }, h('div', { class: 'field' }, h('label', null, 'Texto del botón'), f.cta_label), h('div', { class: 'field' }, h('label', null, 'Enlace del botón'), f.cta_url));
+    const values = () => ({ subject: f.subject.value, title: f.title.value, body: f.body.value, deadline: f.deadline.value, with_cta: f.with_cta.checked, cta_label: f.cta_label.value, cta_url: f.cta_url.value });
+    const payload = () => { const v = values(); return { ...v, cta_label: v.with_cta ? v.cta_label : '', cta_url: v.with_cta ? v.cta_url : '' }; };
+    const saveDraft = () => { MAIL_DRAFT = values(); };
+    Object.values(f).forEach((el) => el.addEventListener('input', saveDraft));
+    f.with_cta.addEventListener('change', () => { ctaBox.hidden = !f.with_cta.checked; saveDraft(); });
+
+    // --- Vista previa (aislada con Shadow DOM para que los estilos del correo no afecten al panel) ---
+    const previewHost = h('div', { class: 'mailprev__frame' });
+    const shadow = previewHost.attachShadow({ mode: 'open' });
+    const previewSubject = h('div', { class: 'mailprev__subject' }, 'Escribe la promoción y pulsa "Vista previa".');
+    const sizeBtns = h('div', { class: 'tabs', style: 'margin:0' },
+      ...[['Computadora', ''], ['Celular', 'is-mobile']].map(([l, cls], i) => h('button', { type: 'button', class: 'tab' + (i === 0 ? ' is-active' : ''), onclick: (e) => {
+        sizeBtns.querySelectorAll('.tab').forEach((b) => b.classList.remove('is-active')); e.currentTarget.classList.add('is-active');
+        previewHost.classList.toggle('is-mobile', !!cls);
+      } }, l)));
+    async function preview(silent) {
+      try {
+        const p = await api('/campaigns/preview', { method: 'POST', body: payload() });
+        previewSubject.replaceChildren(h('span', { class: 'dim small' }, 'Asunto: '), h('strong', null, p.subject));
+        // El HTML lo genera el servidor con todo el texto escapado
+        shadow.innerHTML = p.html.replace(/^[\s\S]*?<body[^>]*>/i, '<div style="background:#f4eeec">').replace(/<\/body>[\s\S]*$/i, '</div>');
+        return true;
+      } catch (e) { if (!silent) fail(e); return false; }
+    }
+
+    // --- Estado del envío ---
+    const status = h('div', { class: 'mailstatus', hidden: true });
+    const showStatus = (c) => {
+      status.hidden = false;
+      const done = c.sent + c.failed; const pct = c.total ? Math.round((done / c.total) * 100) : 0;
+      status.className = 'mailstatus mailstatus--' + c.status;
+      status.replaceChildren(
+        h('strong', null, c.status === 'sending' ? `Enviando… ${done} de ${c.total}` : c.status === 'sent' ? `✓ Enviado a ${c.sent} correo${c.sent === 1 ? '' : 's'}`
+          : c.status === 'partial' ? `Enviado a ${c.sent} de ${c.total}. ${c.failed} con error.` : c.status === 'interrupted' ? `Interrumpido: se enviaron ${c.sent} de ${c.total}.` : `No se pudo enviar (${c.failed} errores).`),
+        h('div', { class: 'mailstatus__bar' }, h('span', { style: `width:${pct}%` })),
+        c.last_error && h('div', { class: 'small' }, 'Último error: ', c.last_error));
+    };
+    async function follow(id) {
+      const c = await api('/campaigns/' + id);
+      showStatus(c);
+      if (c.status === 'sending') setTimeout(() => follow(id).catch(() => {}), 1500);
+      else { toast(c.status === 'sent' ? `Promoción enviada a ${c.sent} correos.` : 'El envío terminó con errores. Revisa el detalle.', c.status !== 'sent'); MAIL_DRAFT = c.status === 'sent' ? null : MAIL_DRAFT; }
+    }
+
+    const canSend = m.emailReady && m.active > 0;
+    const sendBtn = h('button', { class: 'btn btn--rose', type: 'button', disabled: !canSend || null, onclick: async () => {
+      if (!(await preview())) return;
+      const v = payload();
+      if (!(await confirmBox('¿Enviar esta promoción?', `Se enviará «${v.subject}» a ${m.active} correo${m.active === 1 ? '' : 's'}. Revisa la vista previa: una vez enviado no se puede deshacer.`, `Sí, enviar a ${m.active}`))) return;
+      sendBtn.disabled = true;
+      try { const c = await api('/campaigns', { method: 'POST', body: { ...v, confirm_count: m.active } }); showStatus(c); follow(c.id); }
+      catch (e) { fail(e); sendBtn.disabled = false; }
+    } }, `Enviar a ${m.active} correo${m.active === 1 ? '' : 's'}`);
+    const testBtn = h('button', { class: 'btn', type: 'button', disabled: !m.emailReady || null, onclick: async (e) => {
+      const b = e.currentTarget; b.disabled = true;
+      try { const r = await api('/campaigns/test', { method: 'POST', body: payload() }); ok(`Prueba enviada a ${r.to}.`); } catch (err) { fail(err); }
+      b.disabled = false;
+    } }, 'Enviarme una prueba');
+
+    const composer = h('section', { class: 'card' }, h('h2', null, 'Nueva promoción o novedad'),
+      h('div', { class: 'form' },
+        h('div', { class: 'field field--full' }, h('label', null, 'Asunto del correo *'), f.subject),
+        h('div', { class: 'field field--full' }, h('label', null, 'Título de la promoción *'), f.title),
+        h('div', { class: 'field field--full' }, h('label', null, 'Mensaje / oferta *'), f.body, h('span', { class: 'hint' }, 'Deja una línea en blanco para separar párrafos. No incluyas precios que no estén confirmados.')),
+        h('div', { class: 'field' }, h('label', null, 'Fecha límite (opcional)'), f.deadline),
+        h('div', { class: 'field' }, h('label', { class: 'check', style: 'margin-top:26px' }, f.with_cta, 'Incluir botón de reserva'))),
+      ctaBox,
+      h('div', { class: 'btns', style: 'margin-top:16px' }, h('button', { class: 'btn', type: 'button', onclick: () => preview() }, 'Vista previa'), testBtn, sendBtn),
+      !m.emailReady ? h('p', { class: 'notice notice--warn', style: 'margin-top:12px' }, 'El correo (SMTP) no está configurado en el servidor: puedes preparar la promoción y ver la vista previa, pero no se enviará nada hasta configurarlo (ver DESPLIEGUE-HOSTINGER.md, sección Correo).')
+        : !m.active ? h('p', { class: 'notice', style: 'margin-top:12px' }, 'Todavía no hay correos activos en la lista.') : null,
+      status);
+
+    const previewCard = h('section', { class: 'card mailprev' }, h('div', { class: 'page-head', style: 'margin-bottom:10px' }, h('h2', { style: 'margin:0' }, 'Vista previa'), sizeBtns), previewSubject, previewHost,
+      h('p', { class: 'hint' }, 'Cada correo incluye la dirección del estudio y un enlace para darse de baja (obligatorio por ley en EE. UU.).'));
+
+    // --- Lista de correos ---
+    const search = h('input', { class: 'input', placeholder: 'Buscar correo o nombre', value: query.get('q') || '' });
+    const go = (fl = filter) => { saveDraft(); location.hash = '#/correos?' + new URLSearchParams({ filter: fl, q: search.value }); };
+    search.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+    const addEmail = h('input', { class: 'input', type: 'email', placeholder: 'correo@ejemplo.com' });
+    const addName = h('input', { class: 'input', placeholder: 'Nombre (opcional)', maxlength: 80 });
+    const listCard = h('section', { class: 'card' }, h('h2', null, 'Lista de correos'),
+      h('p', { class: 'hint' }, 'Se forma sola con los correos de quienes reservaron o consultaron. Quien se da de baja no vuelve a recibir promociones.'),
+      h('div', { class: 'tabs' }, ...[['active', `Activos (${m.active})`], ['unsubscribed', `Dados de baja (${m.unsubscribed})`], ['all', `Todos (${m.total})`]].map(([v, l]) =>
+        h('button', { type: 'button', class: 'tab' + (v === filter ? ' is-active' : ''), onclick: () => go(v) }, l))),
+      h('div', { class: 'toolbar' }, search, h('button', { class: 'btn', type: 'button', onclick: () => go() }, 'Buscar')),
+      m.list.length ? h('div', { class: 'list mail-list' }, ...m.list.map((c) => h('div', { class: 'row' },
+        h('div', { class: 'row__main' }, h('strong', null, c.name || c.email), h('span', { class: 'small muted' }, `${c.email} · ${c.source === 'manual' ? 'añadido a mano' : `${c.bookings} reserva${c.bookings === 1 ? '' : 's'}`} · desde ${fmtTs(c.created_at)}`)),
+        c.unsubscribed_at ? pill('cancelled', c.unsubscribed_by === 'cliente' ? 'Se dio de baja' : 'Quitado') : h('button', { class: 'btn btn--sm', type: 'button', onclick: async () => {
+          if (!(await confirmBox('¿Quitar de la lista?', `${c.email} dejará de recibir promociones. Los avisos de sus citas no se ven afectados.`, 'Quitar'))) return;
+          try { await api('/mailing/' + encodeURIComponent(c.email), { method: 'DELETE' }); ok('Quitado de la lista.'); saveDraft(); rerender(); } catch (e) { fail(e); }
+        } }, 'Quitar')))) : h('p', { class: 'empty' }, 'No hay correos en esta vista.'),
+      h('details', { class: 'mail-add' }, h('summary', null, '+ Añadir un correo a mano'),
+        h('p', { class: 'hint' }, 'Solo añade personas que te pidieron recibir promociones.'),
+        h('div', { class: 'toolbar' }, addEmail, addName, h('button', { class: 'btn btn--rose', type: 'button', onclick: async () => {
+          try { await api('/mailing', { method: 'POST', body: { email: addEmail.value, name: addName.value } }); ok('Correo añadido.'); saveDraft(); rerender(); } catch (e) { fail(e); }
+        } }, 'Añadir'))));
+
+    const histCard = h('section', { class: 'card' }, h('h2', null, 'Historial de envíos'), hist.length ? h('div', { class: 'list' }, ...hist.map((c) => h('div', { class: 'row' },
+      h('div', { class: 'row__main' }, h('strong', null, c.subject), h('span', { class: 'small muted' }, `${fmtTs(c.created_at)} · ${c.sent} de ${c.total} enviados${c.failed ? ` · ${c.failed} con error` : ''}`),
+        c.last_error && h('span', { class: 'small dim' }, c.last_error)),
+      pill('c-' + c.status, CAMP_ST[c.status] || c.status)))) : h('p', { class: 'empty' }, 'Aún no has enviado promociones.'));
+
+    const view = page('Promociones por correo', null,
+      h('div', { class: 'grid grid-3', style: 'margin-bottom:16px' },
+        h('div', { class: 'stat' }, h('b', null, m.active), h('span', null, 'Correos activos'), h('small', { class: 'muted' }, 'Recibirán la promoción')),
+        h('div', { class: 'stat' }, h('b', null, m.unsubscribed), h('span', null, 'Dados de baja')),
+        h('div', { class: 'stat' }, h('b', null, hist.filter((c) => ['sent', 'partial'].includes(c.status)).length), h('span', null, 'Campañas enviadas'))),
+      h('div', { class: 'grid grid-2 mail-grid' }, composer, previewCard),
+      h('div', { class: 'grid grid-2', style: 'margin-top:16px' }, listCard, histCard));
+    const running = hist.find((c) => c.status === 'sending');
+    if (running) { showStatus(running); follow(running.id).catch(() => {}); }
+    if (D0.subject || D0.title || D0.body) preview(true);
+    return view;
   }
 
   // ---------- Pagos ----------

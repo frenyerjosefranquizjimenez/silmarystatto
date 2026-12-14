@@ -89,6 +89,18 @@ r.get('/bookings/:code/designs/:id/file', noStore, (req, res) => {
   res.setHeader('Content-Security-Policy', "default-src 'none'");
   fs.createReadStream(p).pipe(res);
 });
+// Mensajes para el widget del inicio: consulta ligera (se repite cada pocos segundos) y marcar como leídos
+const pollLimit = rateLimit({ windowMs: 10 * 60e3, max: 600 });
+r.get('/bookings/:code/messages', pollLimit, noStore, (req, res) => res.json(B.clientMessages(B.findForClient(req.params.code, tokenOf(req)))));
+r.post('/bookings/:code/messages/read', pollLimit, express.json(), (req, res) => {
+  const a = B.findForClient(req.params.code, tokenOf(req));
+  B.markMessagesRead(a);
+  res.json(B.clientMessages(a));
+});
+// Dispositivo nuevo: código de reserva + correo o teléfono → devuelve el acceso a esa reserva
+const lookupLimit = rateLimit({ windowMs: 60 * 60e3, max: 10, message: 'Demasiados intentos. Intenta de nuevo en una hora.' });
+r.post('/bookings/lookup', lookupLimit, express.json(), (req, res) => res.json(B.lookupForClient(req.body?.code, req.body?.contact)));
+
 const payLimit = rateLimit({ windowMs: 10 * 60e3, max: 10 });
 r.post('/bookings/:code/checkout', payLimit, express.json(), async (req, res) => {
   const a = B.findForClient(req.params.code, tokenOf(req));

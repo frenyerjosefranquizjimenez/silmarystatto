@@ -186,4 +186,10 @@ function status() {
   return { email: emailReady(), whatsapp: waReady(), adminEmail: !!cfg.ADMIN_NOTIFY_EMAIL, adminWhatsapp: !!cfg.ADMIN_NOTIFY_WHATSAPP };
 }
 
-module.exports = { notifyClient, notifyAdmin, runReminders, status, manageLink, sendPasswordReset, emailReady };
+// Envío directo con HTML (campañas). Lanza el error si el servidor de correo lo rechaza.
+async function sendMail({ to, subject, text, html, headers }) {
+  if (!emailReady()) throw new Error('El correo (SMTP) no está configurado.');
+  return getTransporter().sendMail({ from: cfg.SMTP.from, to, subject, text, html, headers });
+}
+
+module.exports = { sendMail, notifyClient, notifyAdmin, runReminders, status, manageLink, sendPasswordReset, emailReady };

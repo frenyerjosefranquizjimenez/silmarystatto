@@ -218,3 +218,22 @@ select.input option { background: var(--surface); }
 .tg__off { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); font-size: .75rem; background: rgba(255, 255, 255, .02); }
 .tg__off.is-blocked { color: var(--bad); background: repeating-linear-gradient(45deg, rgba(217, 138, 134, .08) 0 6px, transparent 6px 12px); }
 @media (max-width: 760px) { .dthumb img { height: 130px; } .chart__tip { font-size: .72rem; } }
+
+/* ---------- Promociones por correo ---------- */
+.mail-grid { align-items: start; }
+.mailprev { position: sticky; top: 16px; }
+.mailprev__subject { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 10px; font-size: .88rem; background: rgba(255, 255, 255, .02); }
+.mailprev__frame { border-radius: 12px; overflow: auto; max-height: 640px; border: 1px solid var(--line); background: #f4eeec; margin-inline: auto; width: 100%; transition: max-width .25s; }
+.mailprev__frame.is-mobile { max-width: 375px; }
+.mailstatus { margin-top: 14px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line-strong); display: grid; gap: 8px; font-size: .9rem; }
+.mailstatus--sent { border-color: rgba(159, 211, 176, .5); color: var(--ok); }
+.mailstatus--partial, .mailstatus--interrupted { border-color: rgba(232, 196, 143, .5); color: var(--warn); }
+.mailstatus--failed { border-color: rgba(217, 138, 134, .5); color: var(--bad); }
+.mailstatus .small { color: var(--muted); word-break: break-word; }
+.mailstatus__bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.mailstatus__bar span { display: block; height: 100%; background: var(--rose); transition: width .4s; }
+.mail-list { max-height: 420px; overflow-y: auto; }
+.mail-add { margin-top: 14px; }
+.mail-add summary { cursor: pointer; color: var(--rose-light); font-size: .88rem; }
+.s-c-sent { color: var(--ok); } .s-c-partial, .s-c-interrupted, .s-c-sending { color: var(--warn); } .s-c-failed { color: var(--bad); }
+@media (max-width: 900px) { .mailprev { position: static; } }

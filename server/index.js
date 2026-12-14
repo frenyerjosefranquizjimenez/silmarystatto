@@ -83,6 +83,32 @@ app.get('/sitemap.xml', (req, res) => {
   res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`);
 });
 
+// Baja de promociones por correo. GET muestra un botón (los filtros de correo abren enlaces solos);
+// POST da de baja (también acepta el "un clic" de Gmail/Apple con List-Unsubscribe-Post).
+function bajaPage(title, msg, form) {
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)}</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0909;color:#efe7e5;font-family:Helvetica,Arial,sans-serif;padding:20px}
+.c{max-width:440px;background:#151112;border:1px solid #2c2424;border-radius:18px;padding:32px;text-align:center}h1{font-family:Georgia,serif;font-weight:normal;margin:0 0 12px}
+p{color:#b9aeab;line-height:1.6}button,a.b{display:inline-block;margin-top:14px;border:0;border-radius:999px;padding:13px 26px;background:#c99391;color:#2a1716;font-weight:bold;font-size:15px;cursor:pointer;text-decoration:none}</style></head>
+<body><div class="c"><h1>${esc(title)}</h1><p>${esc(msg)}</p>${form || '<a class="b" href="/">Ir al sitio</a>'}</div></body></html>`;
+}
+app.get('/baja', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const e = String(req.query.e || ''); const t = String(req.query.t || '');
+  if (!e || !t) return res.status(400).type('html').send(bajaPage('Enlace incompleto', 'Abre el enlace completo que aparece al final del correo.'));
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  res.type('html').send(bajaPage('¿Dejar de recibir promociones?', `Ya no enviaremos promociones ni novedades a ${e}. Los avisos de tus citas seguirán llegando.`,
+    `<form method="post" action="/baja"><input type="hidden" name="e" value="${esc(e)}"><input type="hidden" name="t" value="${esc(t)}"><button type="submit">Sí, darme de baja</button></form>`));
+});
+app.post('/baja', express.urlencoded({ extended: false, limit: '4kb' }), (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    require('./campaigns').unsubscribe(req.body?.e || req.query.e, req.body?.t || req.query.t);
+    res.type('html').send(bajaPage('Listo, te diste de baja', 'No volverás a recibir promociones por correo. Si cambias de opinión, escríbenos.'));
+  } catch { res.status(400).type('html').send(bajaPage('Enlace no válido', 'No pudimos procesar la baja con este enlace. Escríbenos y te quitamos de la lista.')); }
+});
+
 app.use('/api', (req, res, next) => next(new HttpError(404, 'Ruta no encontrada.')));
 app.use((req, res) => res.status(404).type('html').send(renderStatic('404.html')));
 

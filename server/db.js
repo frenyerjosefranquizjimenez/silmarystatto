@@ -303,6 +303,35 @@ CREATE TABLE IF NOT EXISTS stripe_events (
 );
 `);
 
+// Lista de correos para promociones y campañas enviadas
+db.exec(`
+CREATE TABLE IF NOT EXISTS mailing_list (
+  email TEXT PRIMARY KEY,           -- siempre en minúsculas
+  name TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT 'booking', -- booking | manual
+  created_at INTEGER NOT NULL,
+  unsubscribed_at INTEGER,          -- con fecha = dado de baja (nunca se le vuelve a enviar)
+  unsubscribed_by TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS campaigns (
+  id INTEGER PRIMARY KEY,
+  subject TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  deadline TEXT,
+  cta_label TEXT NOT NULL DEFAULT '',
+  cta_url TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'sending', -- sending | sent | partial | failed | interrupted
+  total INTEGER NOT NULL DEFAULT 0,
+  sent INTEGER NOT NULL DEFAULT 0,
+  failed INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  finished_at INTEGER
+);
+`);
+
 const q = {
   get: (sql, ...p) => db.prepare(sql).get(...p),
   all: (sql, ...p) => db.prepare(sql).all(...p),

@@ -79,7 +79,7 @@ function currentAdmin(req) {
 // Control de acceso por roles:
 //  owner  → todo (configuración del negocio, usuarios, respaldos, auditoría).
 //  staff  → solicitudes, calendario, diseños, clientes, mensajes y pagos; sin configuración ni usuarios.
-const OWNER_ONLY = [/^\/settings/, /^\/backups/, /^\/audit/, /^\/admins/];
+const OWNER_ONLY = [/^\/settings/, /^\/backups/, /^\/audit/, /^\/admins/, /^\/mailing/, /^\/campaigns/];
 function enforceRole(req, res, next) {
   if (req.admin.role === 'owner') return next();
   const p = req.path;

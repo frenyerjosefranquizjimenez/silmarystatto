@@ -186,10 +186,12 @@
     return out;
   }
 
+  const msgNodes = (messages) => (messages.length ? messages.map((m) => h('div', { class: 'msg msg--' + m.sender },
+    m.kind === 'changes_request' && h('span', { class: 'msg__tag' }, m.sender === 'admin' ? 'Solicitud de cambios' : 'Cambios pedidos'),
+    h('p', null, m.body), h('time', null, `${m.sender === 'admin' ? artist() : 'Tú'} · ${fmtTs(m.created_at)}`))) : [h('p', { class: 'muted small' }, 'Aún no hay mensajes.')]);
   function chatBlock(b) {
-    const list = h('div', { class: 'chat' }, ...(b.messages.length ? b.messages.map((m) => h('div', { class: 'msg msg--' + m.sender },
-      m.kind === 'changes_request' && h('span', { class: 'msg__tag' }, m.sender === 'admin' ? 'Solicitud de cambios' : 'Cambios pedidos'),
-      h('p', null, m.body), h('time', null, `${m.sender === 'admin' ? artist() : 'Tú'} · ${fmtTs(m.created_at)}`))) : [h('p', { class: 'muted small' }, 'Aún no hay mensajes.')]));
+    const list = h('div', { class: 'chat', id: 'chatList' }, ...msgNodes(b.messages));
+    requestAnimationFrame(() => { list.scrollTop = list.scrollHeight; });
     if (!b.can_message) return h('section', { class: 'pcard' }, h('h3', null, 'Mensajes'), list);
     const ta = h('textarea', { class: 'input', maxlength: 3000, rows: 3, placeholder: 'Escribe tu mensaje…' });
     const send = h('button', { class: 'btn btn--rose', type: 'submit' }, 'Enviar');
@@ -286,6 +288,26 @@
     setTimeout(async () => { await load(); pollAfterPayment(n + 1); }, 2500);
   }
 
+  // Mensajes nuevos de la artista: se consultan cada 8 s mientras la pestaña está visible y se marcan como leídos.
+  const lastId = (msgs) => (msgs.length ? msgs[msgs.length - 1].id : 0);
+  async function markRead() { try { await api(`/bookings/${encodeURIComponent(code)}/messages/read`, { method: 'POST', json: {} }); } catch {} }
+  async function pollMessages() {
+    if (!B || document.hidden) return;
+    try {
+      const m = await api(`/bookings/${encodeURIComponent(code)}/messages`);
+      if (lastId(m.messages) !== lastId(B.messages)) {
+        const fromArtist = m.messages.filter((x) => x.id > lastId(B.messages) && x.sender === 'admin').length;
+        B.messages = m.messages;
+        const list = $('#chatList');
+        if (list) { list.replaceChildren(...msgNodes(m.messages)); list.scrollTop = list.scrollHeight; }
+        if (fromArtist) toast(`Nuevo mensaje de ${artist()}.`);
+      }
+      if (m.unread) markRead();
+    } catch {}
+  }
+  setInterval(pollMessages, 8000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pollMessages(); });
+
   if (!token) box.replaceChildren(h('h2', null, 'Enlace incompleto'), h('p', { class: 'muted' }, 'Abre el enlace completo que recibiste al hacer tu solicitud.'), h('a', { class: 'btn btn--rose', href: '/' }, 'Ir al sitio'));
-  else load().then(() => { if (payReturn === 'ok') pollAfterPayment(); });
+  else load().then((b) => { if (b) markRead(); if (payReturn === 'ok') pollAfterPayment(); });
 })();

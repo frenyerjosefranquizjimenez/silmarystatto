@@ -124,6 +124,30 @@ function findForClient(code, token) {
   return a;
 }
 
+// Mensajes de una cita para el cliente (widget del inicio y página de su reserva).
+// "unread" = mensajes de la artista que el cliente aún no ha visto.
+function clientMessages(a) {
+  return {
+    code: a.code, first_name: String(a.client_name || '').split(' ')[0], status: a.status, date: a.date,
+    can_message: !['cancelled', 'rejected', 'completed', 'no_show'].includes(a.status),
+    messages: q.all('SELECT id, sender, kind, body, created_at FROM messages WHERE appointment_id = ? ORDER BY id', a.id),
+    unread: q.get(`SELECT COUNT(*) n FROM messages WHERE appointment_id = ? AND sender = 'admin' AND read_at IS NULL`, a.id).n,
+  };
+}
+function markMessagesRead(a) {
+  q.run(`UPDATE messages SET read_at = ? WHERE appointment_id = ? AND sender = 'admin' AND read_at IS NULL`, Date.now(), a.id);
+}
+// Recuperar el acceso en un dispositivo nuevo: código de reserva + correo o teléfono de esa misma reserva.
+function lookupForClient(code, contact) {
+  const a = q.get('SELECT * FROM appointments WHERE code = ?', String(code || '').trim().toUpperCase());
+  const c = String(contact || '').trim().toLowerCase();
+  const digits = c.replace(/\D/g, '').slice(-10);
+  const ok = a && c && ((a.email && c.includes('@') && a.email.toLowerCase() === c)
+    || (!c.includes('@') && digits.length === 10 && String(a.phone || '').replace(/\D/g, '').slice(-10) === digits));
+  if (!ok) throw new U.HttpError(404, 'No encontramos una reserva con ese código y ese correo o teléfono.');
+  return { code: a.code, token: a.access_token, date: a.date };
+}
+
 function clientView(a) {
   const svc = q.get('SELECT name, duration_minutes FROM services WHERE id = ?', a.service_id);
   const promo = a.promotion_id ? q.get('SELECT title, price_promo FROM promotions WHERE id = ?', a.promotion_id) : null;
@@ -353,6 +377,7 @@ function createManual(body, actor) {
 }
 
 module.exports = {
+  clientMessages, markMessagesRead, lookupForClient,
   get, createHold, releaseHold, createPublicBooking, findForClient, clientView, uploadProof, cancel,
   approve, reschedule, paymentTransition, setStatus, createManual,
   setSlot, durationFor, reserveFlashIfExclusive, releaseFlashIfNeeded, ACTIVE,

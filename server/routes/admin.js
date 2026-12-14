@@ -15,6 +15,7 @@ const { isPromoActive } = require('../content');
 const backup = require('../backup');
 const W = require('../workflow');
 const STRIPE = require('../stripe');
+const CAMP = require('../campaigns');
 
 const r = express.Router();
 r.use((req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
@@ -698,5 +699,19 @@ r.get('/backups/:name', (req, res) => {
   log(req, 'backup_download', 'backup', req.params.name);
   res.download(p);
 });
+
+// ---------- Promociones por correo (solo propietaria) ----------
+r.get('/mailing', (req, res) => res.json({ ...CAMP.list(req.query), emailReady: N.emailReady() }));
+r.post('/mailing', json, (req, res) => { const e = CAMP.addContact(req.body || {}); log(req, 'mailing_add', 'mailing', e); res.status(201).json({ ok: true }); });
+r.delete('/mailing/:email', (req, res) => { CAMP.removeContact(req.params.email, req.admin.email); log(req, 'mailing_remove', 'mailing', req.params.email); res.json({ ok: true }); });
+r.post('/campaigns/preview', json, (req, res) => { const m = CAMP.render(CAMP.validate(req.body), 'cliente@ejemplo.com'); res.json({ subject: m.subject, html: m.html, text: m.text }); });
+r.post('/campaigns/test', json, async (req, res) => { const out = await CAMP.sendTest(req.body, req.admin.email); log(req, 'campaign_test', 'campaign', '', req.body?.subject); res.json(out); });
+r.post('/campaigns', json, (req, res) => {
+  const c = CAMP.start(req.body || {}, { expected: req.body?.confirm_count, actor: req.admin.email });
+  log(req, 'campaign_send', 'campaign', c.id, `${c.subject} → ${c.total} correos`);
+  res.status(201).json(c);
+});
+r.get('/campaigns', (req, res) => res.json(CAMP.history()));
+r.get('/campaigns/:id', (req, res) => { const c = CAMP.get(req.params.id); if (!c) throw new U.HttpError(404, 'Campaña no encontrada.'); res.json(c); });
 
 module.exports = r;

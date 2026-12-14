@@ -687,6 +687,111 @@
   });
 
   // ---------- Datos y arranque ----------
+  // ---------- Widget flotante de mensajes con la artista ----------
+  // Identifica al cliente por las reservas guardadas en este dispositivo (código + token secreto, que se guardan
+  // al reservar o al abrir su enlace). En un dispositivo nuevo se recupera con código de reserva + correo o teléfono.
+  // Consulta al servidor cada 10 s (solo con la pestaña visible) para mostrar al instante las respuestas del panel.
+  function initMessenger() {
+    const artist = () => DATA.site.brandName || 'el estudio';
+    const fmtTs = (ms) => new Date(ms).toLocaleString('es-US', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+    const icon = svgIcon('<path d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm3 6a1.3 1.3 0 1 0 0 2.6A1.3 1.3 0 0 0 7 9Zm5 0a1.3 1.3 0 1 0 0 2.6A1.3 1.3 0 0 0 12 9Zm5 0a1.3 1.3 0 1 0 0 2.6A1.3 1.3 0 0 0 17 9Z"/>');
+    const badge = h('span', { class: 'msgfab__badge', hidden: true });
+    const fab = h('button', { class: 'msgfab', type: 'button', 'aria-label': 'Mensajes de mi reserva', 'aria-expanded': 'false' }, icon, badge);
+    const panel = h('section', { class: 'msgpanel', hidden: true, role: 'dialog', 'aria-label': 'Mensajes de mi reserva' });
+    document.body.append(fab, panel);
+
+    const S = {}; // código → { first_name, status, date, messages, unread, can_message }
+    let current = null; let lastUnread = 0; let timer = null; let shown = '';
+    // Firma de lo que se ve en el panel: solo se redibuja si cambió (no interrumpe al cliente mientras escribe)
+    const signature = () => current + '|' + Object.entries(S).map(([c, x]) => `${c}:${x.messages.length ? x.messages[x.messages.length - 1].id : 0}:${x.unread}`).join(',');
+    const tokenOf = (code) => (myBookings().find((b) => b.code === code) || {}).token;
+    const call = (code, path, opts = {}) => api(`/bookings/${encodeURIComponent(code)}${path}`, {
+      ...opts, headers: { 'X-Booking-Token': tokenOf(code), ...(opts.json ? { 'Content-Type': 'application/json' } : {}) },
+      body: opts.json ? JSON.stringify(opts.json) : undefined,
+    });
+    const isOpen = () => !panel.hidden;
+
+    async function refresh() {
+      const list = myBookings().slice(0, 5);
+      await Promise.all(list.map(async (b) => {
+        try { S[b.code] = await call(b.code, '/messages'); } catch (e) { if (e.status === 404) delete S[b.code]; }
+      }));
+      if (!current || !S[current]) current = list.map((b) => b.code).find((c) => S[c]?.unread) || list.map((b) => b.code).find((c) => S[c]) || null;
+      if (isOpen() && current && S[current]?.unread) await markRead(current);
+      const unread = Object.values(S).reduce((n, x) => n + (x.unread || 0), 0);
+      badge.hidden = !unread; badge.textContent = unread > 9 ? '9+' : String(unread);
+      fab.classList.toggle('has-unread', !!unread);
+      if (unread > lastUnread && !isOpen()) toast(`Tienes un mensaje nuevo de ${artist()}.`);
+      lastUnread = unread;
+      if (isOpen() && signature() !== shown) renderPanel();
+    }
+    async function markRead(code) {
+      try { S[code] = await call(code, '/messages/read', { method: 'POST', json: {} }); } catch {}
+    }
+    function startPolling() {
+      clearInterval(timer);
+      timer = setInterval(() => { if (!document.hidden && myBookings().length) refresh(); }, 10000);
+    }
+
+    function lookupForm(intro) {
+      const codeIn = h('input', { class: 'input', placeholder: 'Código (ej. SF-AB12CD)', autocomplete: 'off', maxlength: 20 });
+      const contactIn = h('input', { class: 'input', placeholder: 'Correo o teléfono de la reserva', maxlength: 120 });
+      const btn = h('button', { class: 'btn btn--rose btn--block', type: 'submit' }, 'Ver mis mensajes');
+      return h('form', { class: 'msgpanel__lookup', onsubmit: async (e) => {
+        e.preventDefault();
+        if (!codeIn.value.trim() || !contactIn.value.trim()) return toast('Escribe tu código y tu correo o teléfono.', true);
+        btn.disabled = true;
+        try {
+          const b = await api('/bookings/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: codeIn.value, contact: contactIn.value }) });
+          saveBooking(b); current = b.code;
+          await refresh(); startPolling(); renderPanel();
+        } catch (err) { toast(err.message, true); btn.disabled = false; }
+      } },
+      h('p', { class: 'muted small' }, intro || 'Escribe el código de tu reserva (está en el correo o en la pantalla de confirmación) y el correo o teléfono con el que reservaste.'),
+      codeIn, contactIn, btn);
+    }
+
+    function renderPanel() {
+      const head = h('header', { class: 'msgpanel__head' }, h('strong', null, 'Mensajes con ' + artist()),
+        h('button', { class: 'msgpanel__close', type: 'button', 'aria-label': 'Cerrar', onclick: close }, '×'));
+      const codes = myBookings().map((b) => b.code).filter((c) => S[c]);
+      if (!codes.length) { panel.replaceChildren(head, h('div', { class: 'msgpanel__body' }, lookupForm())); return; }
+      const d = S[current];
+      const picker = codes.length > 1 && h('select', { class: 'input msgpanel__pick', 'aria-label': 'Elegir reserva', onchange: async (e) => { current = e.target.value; await markRead(current); refresh(); } },
+        ...codes.map((c) => h('option', { value: c, selected: c === current || null }, `${c}${S[c].date ? ' · ' + fmtDate(S[c].date, { day: 'numeric', month: 'short' }) : ''}${S[c].unread ? ' • nuevo' : ''}`)));
+      const list = h('div', { class: 'chat msgpanel__list' }, ...(d.messages.length ? d.messages.map((m) => h('div', { class: 'msg msg--' + m.sender },
+        h('p', null, m.body), h('time', null, `${m.sender === 'admin' ? artist() : 'Tú'} · ${fmtTs(m.created_at)}`))) : [h('p', { class: 'muted small' }, `Aún no hay mensajes. Escribe a ${artist()} y te responderá aquí.`)]));
+      shown = signature();
+      const prev = panel.querySelector('textarea'); const draft = prev ? prev.value : ''; const hadFocus = prev && document.activeElement === prev;
+      const ta = h('textarea', { class: 'input', rows: 2, maxlength: 3000, placeholder: 'Escribe tu mensaje…' }); ta.value = draft;
+      const send = h('button', { class: 'btn btn--rose btn--sm', type: 'submit' }, 'Enviar');
+      const form = d.can_message ? h('form', { class: 'msgpanel__form', onsubmit: async (e) => {
+        e.preventDefault(); if (!ta.value.trim()) return;
+        send.disabled = true;
+        try { await call(current, '/messages', { method: 'POST', json: { body: ta.value } }); ta.value = ''; await refresh(); }
+        catch (err) { toast(err.message, true); }
+        send.disabled = false;
+      } }, ta, send) : h('p', { class: 'muted small' }, 'Esta reserva ya está cerrada; para algo nuevo escríbenos por WhatsApp.');
+      const b = myBookings().find((x) => x.code === current);
+      panel.replaceChildren(head, h('div', { class: 'msgpanel__body' },
+        picker || h('p', { class: 'muted small', style: 'margin:0' }, `Reserva ${current}`), list, form,
+        h('div', { class: 'msgpanel__links' }, b && h('a', { href: manageUrl(b) }, 'Ver mi reserva completa'),
+          h('button', { type: 'button', class: 'linkbtn', onclick: () => panel.replaceChildren(head, h('div', { class: 'msgpanel__body' }, lookupForm('Añade otra reserva con su código y el correo o teléfono con el que la hiciste.'))) }, 'Añadir otra reserva'))));
+      requestAnimationFrame(() => { list.scrollTop = list.scrollHeight; if (hadFocus) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } });
+    }
+
+    async function open() {
+      panel.hidden = false; fab.setAttribute('aria-expanded', 'true');
+      if (myBookings().length) { panel.replaceChildren(h('div', { class: 'msgpanel__body' }, h('p', { class: 'muted small' }, 'Cargando mensajes…'))); shown = ''; await refresh(); } else renderPanel();
+    }
+    function close() { panel.hidden = true; fab.setAttribute('aria-expanded', 'false'); }
+    fab.addEventListener('click', () => (isOpen() ? close() : open()));
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && isOpen()) close(); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && myBookings().length) refresh(); });
+    startPolling();
+    if (myBookings().length) refresh();
+  }
+
   async function refreshData() {
     try { DATA = await api('/site'); renderPromos(); renderFlash(); observeReveal(); publicCal?.reload(); } catch {}
   }
@@ -695,6 +800,7 @@
     renderWizard(); initPublicCalendar(); observeReveal();
   }
   renderAll();
+  initMessenger();
   requestAnimationFrame(() => $$('.hero .reveal').forEach((el) => el.classList.add('is-in')));
 
   // URL limpia (/portafolio, /reservar…) o ancla → desplazarse a la sección

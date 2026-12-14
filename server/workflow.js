@@ -144,7 +144,7 @@ function proposeDate(a, body, actor) {
 function addMessage(a, sender, author, body, kind = 'message') {
   const text = U.str(body, { max: 3000, required: true, label: 'Mensaje' });
   const id = Number(q.run('INSERT INTO messages(appointment_id,sender,author,kind,body,read_at,created_at) VALUES(?,?,?,?,?,?,?)',
-    a.id, sender, author, kind, text, sender === 'admin' ? Date.now() : null, Date.now()).lastInsertRowid);
+    a.id, sender, author, kind, text, null, Date.now()).lastInsertRowid);
   touch(a.id);
   return { id, text };
 }
