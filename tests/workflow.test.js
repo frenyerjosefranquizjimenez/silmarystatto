@@ -307,14 +307,17 @@ test('8b. widget del inicio: respuesta del panel visible para el cliente, no le�
   assert.ok(!('access_token' in after) && !('email' in after), 'no expone datos privados');
   await call('POST', `/api/public/bookings/${booking.code}/messages/read`, { token: booking.token, body: {} });
   assert.equal((await call('GET', url, { token: booking.token })).data.unread, 0);
-  // Dispositivo nuevo: código + correo o teléfono de ESA reserva
-  assert.equal((await call('POST', '/api/public/bookings/lookup', { body: { code: booking.code, contact: 'otra@example.test' } })).status, 404);
-  assert.equal((await call('POST', '/api/public/bookings/lookup', { body: { code: booking.code, contact: '214 555 0199' } })).status, 404);
-  const byEmail = await call('POST', '/api/public/bookings/lookup', { body: { code: booking.code.toLowerCase(), contact: CLIENT_EMAIL.toUpperCase() } });
+  // Dispositivo nuevo: solo el correo o el teléfono de la reserva, sin código
+  assert.equal((await call('POST', '/api/public/bookings/lookup', { body: { contact: 'otra@example.test' } })).status, 404);
+  assert.equal((await call('POST', '/api/public/bookings/lookup', { body: { contact: '214 555 0199' } })).status, 404);
+  assert.equal((await call('POST', '/api/public/bookings/lookup', { body: { contact: '5550100' } })).status, 400); // teléfono incompleto
+  assert.equal((await call('POST', '/api/public/bookings/lookup', { body: { contact: 'example.test' } })).status, 400); // correo incompleto
+  const byEmail = await call('POST', '/api/public/bookings/lookup', { body: { contact: CLIENT_EMAIL.toUpperCase() } });
   assert.equal(byEmail.status, 200);
-  assert.equal(byEmail.data.token, booking.token);
-  const byPhone = await call('POST', '/api/public/bookings/lookup', { body: { code: booking.code, contact: '(214) 555-0100' } });
-  assert.equal(byPhone.data.token, booking.token);
+  const found = byEmail.data.bookings.find((x) => x.code === booking.code);
+  assert.equal(found.token, booking.token);
+  const byPhone = await call('POST', '/api/public/bookings/lookup', { body: { contact: '(214) 555-0100' } });
+  assert.equal(byPhone.data.bookings.find((x) => x.code === booking.code).token, booking.token);
 });
 
 test('9. persistencia tras cerrar sesión y volver a entrar', async () => {

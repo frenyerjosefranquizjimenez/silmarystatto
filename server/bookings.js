@@ -138,14 +138,21 @@ function markMessagesRead(a) {
   q.run(`UPDATE messages SET read_at = ? WHERE appointment_id = ? AND sender = 'admin' AND read_at IS NULL`, Date.now(), a.id);
 }
 // Recuperar el acceso en un dispositivo nuevo: código de reserva + correo o teléfono de esa misma reserva.
-function lookupForClient(code, contact) {
-  const a = q.get('SELECT * FROM appointments WHERE code = ?', String(code || '').trim().toUpperCase());
+// Acceso al chat desde cualquier dispositivo con el correo o el teléfono de la reserva (sin código).
+// El correo debe coincidir completo y el teléfono por sus últimos 10 dígitos. Devuelve todas las
+// reservas de ese contacto (las más recientes primero) para mostrar sus conversaciones.
+function lookupForClient(contact) {
   const c = String(contact || '').trim().toLowerCase();
+  const isEmail = c.includes('@');
   const digits = c.replace(/\D/g, '').slice(-10);
-  const ok = a && c && ((a.email && c.includes('@') && a.email.toLowerCase() === c)
-    || (!c.includes('@') && digits.length === 10 && String(a.phone || '').replace(/\D/g, '').slice(-10) === digits));
-  if (!ok) throw new U.HttpError(404, 'No encontramos una reserva con ese código y ese correo o teléfono.');
-  return { code: a.code, token: a.access_token, date: a.date };
+  if (!c || (isEmail ? !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(c) : digits.length !== 10)) {
+    throw U.bad('Escribe el correo completo o el teléfono de 10 dígitos con el que reservaste.');
+  }
+  const rows = q.all('SELECT code, access_token, date, email, phone FROM appointments ORDER BY created_at DESC LIMIT 5000')
+    .filter((a) => (isEmail ? String(a.email || '').toLowerCase() === c : String(a.phone || '').replace(/\D/g, '').slice(-10) === digits))
+    .slice(0, 10);
+  if (!rows.length) throw new U.HttpError(404, 'No encontramos reservas con ese correo o teléfono. Usa el mismo que pusiste al reservar.');
+  return { bookings: rows.map((a) => ({ code: a.code, token: a.access_token, date: a.date })) };
 }
 
 function clientView(a) {

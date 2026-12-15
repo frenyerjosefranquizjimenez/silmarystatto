@@ -202,7 +202,7 @@
       try { render(await api(`/bookings/${encodeURIComponent(code)}/references`, { method: 'POST', body: fd })); toast('Referencias enviadas.'); } catch (e) { toast(e.message, true); }
       refs.value = '';
     });
-    return h('section', { class: 'pcard' }, h('h3', null, 'Mensajes con ' + artist()), list,
+    return h('section', { class: 'pcard' }, h('h3', null, 'Mensajes con ' + artist()), h('p', { class: 'hint', style: 'margin:-4px 0 10px' }, `También puedes verlos y responder desde el chat 💬 de la página principal: solo escribe el correo (${b.email}) o el teléfono de tu reserva.`), list,
       h('form', { class: 'chat__form', onsubmit: (e) => { e.preventDefault(); if (!ta.value.trim()) return; act('/messages', { body: ta.value }, 'Mensaje enviado.', send); } }, ta,
         h('div', { class: 'wnav', style: 'margin-top:10px' },
           ['pending_review', 'in_review', 'design_pending', 'quote_sent', 'awaiting_deposit'].includes(b.status) ? h('label', { class: 'btn btn--ghost btn--sm', style: 'position:relative;overflow:hidden' }, refs, '📎 Subir más referencias') : h('span'),

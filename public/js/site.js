@@ -528,7 +528,7 @@
     const form = h('form', { class: 'form', novalidate: true, onsubmit: (e) => { e.preventDefault(); submitDetails(); } },
       field('client_name', 'Nombre y apellido', h('input', { class: 'input', autocomplete: 'name', required: true, maxlength: 120 }), { req: true }),
       field('phone', 'Teléfono (WhatsApp)', h('input', { class: 'input', type: 'tel', autocomplete: 'tel', inputmode: 'tel', required: true, maxlength: 30 }), { req: true }),
-      field('email', 'Correo electrónico', h('input', { class: 'input', type: 'email', autocomplete: 'email', required: true, maxlength: 160 }), { req: true, full: true, hint: 'Aquí recibirás la confirmación y los recordatorios.' }),
+      field('email', 'Correo electrónico', h('input', { class: 'input', type: 'email', autocomplete: 'email', required: true, maxlength: 160 }), { req: true, full: true, hint: 'Aquí recibirás la confirmación y los recordatorios. Guárdalo bien: con este correo (o con tu teléfono) entras al chat 💬 de la página para ver y responder los mensajes de Silmarys desde cualquier celular o computadora.' }),
       field('tattoo_type', 'Estilo de tatuaje', sel(TATTOO_TYPES)),
       field('size', 'Tamaño aproximado', sel(SIZES)),
       field('body_part', 'Parte del cuerpo', h('input', { class: 'input', maxlength: 80, list: 'bodyParts', placeholder: 'Ej. antebrazo, espalda, muñeca' })),
@@ -559,6 +559,16 @@
     goNext();
   }
 
+  // Explicación de cómo entrar al chat con el correo o teléfono de la reserva (resumen y pantalla de pago)
+  function chatHelp(email, phone) {
+    return h('div', { class: 'notice', style: 'margin:18px 0;text-align:left' },
+      h('strong', null, '💬 Mensajes con Silmarys'), h('br'),
+      'Silmarys te responderá en el chat de esta página (botón redondo abajo a la derecha). Para entrar desde otro celular o computadora solo escribe ',
+      email ? ['tu correo ', h('strong', null, String(email).trim())] : 'tu correo',
+      phone ? [' o tu teléfono ', h('strong', null, String(phone).trim())] : ' o tu teléfono',
+      '. No necesitas ningún código.');
+  }
+
   function depositText(s) {
     if (s.requires_review) return 'Silmarys te indicará el depósito al aprobar tu diseño';
     if (s.deposit_amount == null) return 'Por confirmar — Silmarys te indicará el monto';
@@ -585,6 +595,7 @@
         row('Fecha preferida', W.form.preferred_date && fmtDate(W.form.preferred_date, { weekday: 'long', day: 'numeric', month: 'long' }) + (W.form.preferred_time ? ' · ' + W.form.preferred_time : '')),
         row('Idea', W.form.description), row('Presupuesto', W.form.budget),
         row('Referencias', W.files.length ? `${W.files.length} foto${W.files.length > 1 ? 's' : ''}` : '')),
+      chatHelp(W.form.email, W.form.phone),
       h('div', { class: 'paywarn paywarn--compact' }, h('p', { class: 'paywarn__label' }, 'Importante'),
         h('p', { class: 'paywarn__title' }, 'TODOS LOS PAGOS DEBEN SER VERIFICADOS'),
         h('p', { class: 'paywarn__text' }, 'Envía tu depósito únicamente a nombre de ', h('strong', { class: 'paywarn__name' }, DATA.booking.beneficiaryName),
@@ -669,7 +680,7 @@
       h('span', { class: 'status-pill st-' + b.status }, statusLabel[b.status]), ' ',
       b.date && h('span', { class: 'status-pill', style: 'color:var(--muted)' }, payLabel[b.payment_status]),
       b.date && h('p', { style: 'margin-top:16px' }, fmtDate(b.date, { weekday: 'long', day: 'numeric', month: 'long' }), ' · ', fmtTime(b.start_time)),
-      h('div', { style: 'text-align:left;max-width:640px;margin:20px auto 0' }, ...next),
+      h('div', { style: 'text-align:left;max-width:640px;margin:20px auto 0' }, ...next, chatHelp(W.form.email, W.form.phone)),
       h('p', { class: 'small muted', style: 'margin-top:26px' }, 'Guarda este enlace privado para ver el estado de tu reserva, subir comprobantes o cancelar:'),
       h('div', { class: 'linkbox' }, h('input', { class: 'input', readonly: true, value: link, onfocus: (e) => e.target.select() }), copy),
       h('div', { class: 'wnav', style: 'justify-content:center' },
@@ -734,21 +745,24 @@
     }
 
     function lookupForm(intro) {
-      const codeIn = h('input', { class: 'input', placeholder: 'Código (ej. SF-AB12CD)', autocomplete: 'off', maxlength: 20 });
-      const contactIn = h('input', { class: 'input', placeholder: 'Correo o teléfono de la reserva', maxlength: 120 });
+      const contactIn = h('input', { class: 'input', placeholder: 'Tu correo o teléfono', autocomplete: 'email', maxlength: 120, 'aria-label': 'Correo o teléfono de la reserva' });
       const btn = h('button', { class: 'btn btn--rose btn--block', type: 'submit' }, 'Ver mis mensajes');
       return h('form', { class: 'msgpanel__lookup', onsubmit: async (e) => {
         e.preventDefault();
-        if (!codeIn.value.trim() || !contactIn.value.trim()) return toast('Escribe tu código y tu correo o teléfono.', true);
+        if (!contactIn.value.trim()) return toast('Escribe tu correo o tu teléfono.', true);
         btn.disabled = true;
         try {
-          const b = await api('/bookings/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: codeIn.value, contact: contactIn.value }) });
-          saveBooking(b); current = b.code;
+          const r = await api('/bookings/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contact: contactIn.value }) });
+          [...r.bookings].reverse().forEach((b) => saveBooking(b)); // la más reciente queda primero
+          current = r.bookings[0].code;
           await refresh(); startPolling(); renderPanel();
+          toast(r.bookings.length > 1 ? `Encontramos ${r.bookings.length} reservas con tus datos.` : 'Listo, ya puedes ver tus mensajes.');
         } catch (err) { toast(err.message, true); btn.disabled = false; }
       } },
-      h('p', { class: 'muted small' }, intro || 'Escribe el código de tu reserva (está en el correo o en la pantalla de confirmación) y el correo o teléfono con el que reservaste.'),
-      codeIn, contactIn, btn);
+      h('p', { class: 'muted small', style: 'margin:0' }, intro || `Escribe el correo o el teléfono que pusiste al reservar. Aquí verás los mensajes de ${artist()} sobre tu cita y podrás responderle.`),
+      contactIn,
+      h('p', { class: 'hint', style: 'margin:0' }, 'Usa exactamente el mismo correo o número de la reserva. No necesitas código.'),
+      btn);
     }
 
     function renderPanel() {
@@ -776,7 +790,7 @@
       panel.replaceChildren(head, h('div', { class: 'msgpanel__body' },
         picker || h('p', { class: 'muted small', style: 'margin:0' }, `Reserva ${current}`), list, form,
         h('div', { class: 'msgpanel__links' }, b && h('a', { href: manageUrl(b) }, 'Ver mi reserva completa'),
-          h('button', { type: 'button', class: 'linkbtn', onclick: () => panel.replaceChildren(head, h('div', { class: 'msgpanel__body' }, lookupForm('Añade otra reserva con su código y el correo o teléfono con el que la hiciste.'))) }, 'Añadir otra reserva'))));
+          h('button', { type: 'button', class: 'linkbtn', onclick: () => panel.replaceChildren(head, h('div', { class: 'msgpanel__body' }, lookupForm('¿Reservaste con otro correo o teléfono? Escríbelo aquí para ver también esos mensajes.'))) }, 'Usé otro correo o teléfono'))));
       requestAnimationFrame(() => { list.scrollTop = list.scrollHeight; if (hadFocus) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } });
     }
 

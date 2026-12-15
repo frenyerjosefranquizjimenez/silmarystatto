@@ -97,9 +97,9 @@ r.post('/bookings/:code/messages/read', pollLimit, express.json(), (req, res) =>
   B.markMessagesRead(a);
   res.json(B.clientMessages(a));
 });
-// Dispositivo nuevo: código de reserva + correo o teléfono → devuelve el acceso a esa reserva
+// Dispositivo nuevo: correo o teléfono de la reserva → devuelve el acceso a sus reservas y mensajes
 const lookupLimit = rateLimit({ windowMs: 60 * 60e3, max: 10, message: 'Demasiados intentos. Intenta de nuevo en una hora.' });
-r.post('/bookings/lookup', lookupLimit, express.json(), (req, res) => res.json(B.lookupForClient(req.body?.code, req.body?.contact)));
+r.post('/bookings/lookup', lookupLimit, express.json(), (req, res) => res.json(B.lookupForClient(req.body?.contact)));
 
 const payLimit = rateLimit({ windowMs: 10 * 60e3, max: 10 });
 r.post('/bookings/:code/checkout', payLimit, express.json(), async (req, res) => {
